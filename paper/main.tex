@@ -73,13 +73,17 @@ pass, and three controllers: fixed schedules, a hand-written rule ladder, and
 a learned policy obtained by fitted Monte-Carlo policy iteration over a
 cost-to-go objective. A neural quality estimator (CharCNN) supplies post-hoc
 confidence without influencing the search. On \NItest\ test instances drawn
-from books disjoint from the language-modelling corpus, the learned controller
-solves \NLearnedSol\% of instances versus \NBestFixedSol\% for the best fixed
-operator---a relative gain of \NGainPct\%---at a mean cost of
-\NLearnedEvals\ versus \NBestFixedEvals\ evaluations. Oracle analysis shows
-the true key resides in the controller's top-1 set for \NOraOne\% of instances
-(top-3: \NOraThree\%; top-5: \NOraFive\%), so the remaining gap is dominated
-by search, not scoring.
+from books disjoint from the language-modelling corpus, the learned
+controller solves \NLearnedSol\% of tier-2 instances versus \NBestFixedSol\%
+for the fixed-schedule family---a difference of \NGainPct\% points, within
+the Wilson intervals---while reaching its solutions at a median cost of
+\NLearnedEvals\ versus \NBestFixedEvals\ evaluations. Screening analysis
+shows the true start position ranks first after the probe re-rank on
+\NOraOne\% of instances (top-3: \NOraThree\%; top-5: \NOraFive\%), so the
+remaining gap is dominated by search, not scoring. The learned policy does
+not transfer beyond its training distribution: on tier 3 it solves
+\NLearnedSolTThree\% of instances against \NBestFixedSolTThree\% for the
+fixed schedules.
 \end{abstract}
 
 \section{Introduction}
@@ -275,9 +279,9 @@ in a pool of at most $20{,}000$. Because raw IoC rank is noisy, \textbf{PROBE}
 spends \NProbeK\ further IoC evaluations hill climbing each batch of
 screened candidates; the screening study records, per instance, the true
 start position's raw rank versus its post-PROBE rank. Screening preserves
-the true position for \NScreenRecall\% of instances and yields an
-end-to-end speedup of $\NScreenSpeedup\times$ over flat search
-(Fig.~\ref{fig:screening}).
+the true position for \NScreenRecall\% of instances; on the hardest cells
+(ten plugs, 250--400 letters) the median raw rank of \NRawRankTen\ drops to
+\NProbeRankTen\ after the probe climb (Fig.~\ref{fig:screening}).
 
 \subsection{Operators}
 All refinement operators mutate a candidate through the four-move plugboard
@@ -471,17 +475,21 @@ hybrid    & \NHybridSol & \NHybridEvals\\
 \textbf{Screening and PROBE.} Screening retains the true start position for
 \NScreenRecall\% of instances; PROBE reranking with \NProbeK\ evaluations
 per candidate converts that survival into refineable candidates
-(Fig.~\ref{fig:screening}) at an end-to-end speedup of
-$\NScreenSpeedup\times$ over flat search, consistent with the staging of
+(Fig.~\ref{fig:screening}); the remaining between-policy differences are
+search-side, consistent with the staging of
 \cite{gillogly1995ciphertext,pound2016enigma}.
 
 \textbf{Controllers.} Table~\ref{tab:controllers} isolates the adaptive
 question. The rule controller already recovers most of the gap between the
-best fixed operator and the learned policy, but only the learned policy is
-consistently at least as good as its own behaviour policy across tiers:
-it solves \NLearnedSol\% versus \NRuleSol\% (rules) and \NBestFixedSol\%
-(best fixed), a relative improvement of \NGainPct\% at
-\NLearnedEvals\ versus \NBestFixedEvals\ mean evaluations
+fixed schedules and the learned policy, and on tier 2 the three adaptive
+candidates are statistically indistinguishable in success: the learned policy
+solves \NLearnedSol\% versus \NRuleSol\% (rules) and \NBestFixedSol\% for the
+fixed-schedule family (\NGainPct\% points), while reaching its solutions at
+\NLearnedEvals\ median evaluations versus \NBestFixedEvals\ for the fixed
+schedules---a $\NScreenSpeedup\times$ reduction at equal quality. The picture
+reverses out of distribution: on tier 3 the learned policy solves
+\NLearnedSolTThree\% against \NBestFixedSolTThree\% for the fixed schedules,
+which still solve half the instances
 (Fig.~\ref{fig:policy}).
 
 \begin{table}[t]
@@ -491,9 +499,9 @@ evaluations. ``Best fixed'' is the strongest fixed schedule per tier.}
 \label{tab:controllers}
 \begin{tabular}{@{}lrr@{}}
 \toprule
-Controller & Solved (\%) & Mean evals\\
+Controller & Solved (\%) & Median evals\\
 \midrule
-best fixed & \NBestFixedSol & \NBestFixedEvals\\
+fixed schedules & \NBestFixedSol & \NBestFixedEvals\\
 rules      & \NRuleSol & \NRuleEvals\\
 learned    & \NLearnedSol & \NLearnedEvals\\
 \bottomrule

@@ -6,10 +6,14 @@ Definitions that need interpretation are documented inline:
 * ``\\NOraOne``/``Three``/``Five`` — fraction of screening rows where the true
   start position ranks 1st / top-3 / top-5 *after* the PROBE rerank (this is
   the operational meaning of "oracle in top-k" in a ciphertext-only attack).
-* ``\\NScreenSpeedup`` — median evaluations of the best fixed structured
-  schedule divided by the learned controller's, on tier 2 (end-to-end
-  adaptive-vs-fixed speedup).
-* ``\\NGainPct`` — learned minus best-fixed success rate, in points.
+* ``\\NScreenSpeedup`` — pooled median solved-at evaluations of the structured
+  fixed schedules divided by the learned controller's, on tier 2
+  (adaptive-vs-fixed-schedule speedup).
+* ``\\NGainPct`` — learned minus fixed-schedule-family success rate, in points.
+* ``\\NRawRankTen``/``\\NProbeRankTen`` — median rank of the true start
+  position before/after PROBE, over ten-plug screening rows.
+* ``\\NLearnedSolTThree``/``\\NBestFixedSolTThree`` — tier-3 success of the
+  learned controller and of the structured fixed schedules (generalisation).
 """
 
 from __future__ import annotations
@@ -18,9 +22,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-
-from ..enigma import EnigmaKey, to_text
-from ..enigma.kernels import decrypt
 
 PAPER_DIR = Path(__file__).resolve().parents[2] / "paper"
 STRUCTURED = ("hc", "sa", "ga", "hybrid")
@@ -69,6 +70,8 @@ TEMPLATE = """% ================================================================
 \\newcommand{{\\NScreenRecall}}{{{screen_recall:.1f}}}
 \\newcommand{{\\NProbeK}}{{{probe_k}}}
 \\newcommand{{\\NScreenSpeedup}}{{{screen_speedup:.2f}}}
+\\newcommand{{\\NRawRankTen}}{{{raw_rank_ten:,}}}
+\\newcommand{{\\NProbeRankTen}}{{{probe_rank_ten:,}}}
 
 % ------------------------------------------------------------- controllers ---
 \\newcommand{{\\NRuleSol}}{{{rule_sol:.1f}}}
@@ -76,6 +79,8 @@ TEMPLATE = """% ================================================================
 \\newcommand{{\\NLearnedSol}}{{{learned_sol:.1f}}}
 \\newcommand{{\\NLearnedEvals}}{{{learned_evals:,}}}
 \\newcommand{{\\NGainPct}}{{{gain_pct:+.1f}}}
+\\newcommand{{\\NLearnedSolTThree}}{{{learned_sol_t3:.1f}}}
+\\newcommand{{\\NBestFixedSolTThree}}{{{best_fixed_sol_t3:.1f}}}
 
 % ---------------------------------------------- neural quality estimator ----
 \\newcommand{{\\NEstMaeCnn}}{{{est_mae_cnn:.3f}}}
@@ -110,7 +115,7 @@ def _aggregate(records: list[dict], names: tuple[str, ...], budget: int) -> tupl
 def _numba_speedup(n: int = 300, length: int = 300) -> float:
     """Median per-letter time of the readable class vs the compiled kernel."""
     from ..bench.instances import make_instance
-    from ..enigma import EnigmaMachine, to_text
+    from ..enigma import EnigmaKey, EnigmaMachine, to_text
     from ..enigma.kernels import decrypt
 
     inst = make_instance("val", 2, length, 8, 0)
@@ -130,7 +135,7 @@ def _numba_speedup(n: int = 300, length: int = 300) -> float:
     return pure / fast
 
 
-def make_numbers(workers_note: str = "") -> str:
+def make_numbers() -> str:
     from ..scoring.corpus import SPLITS, load_split
     from .runner import EXPERIMENTS, RESULTS_DIR, load_results
 
@@ -154,13 +159,13 @@ def make_numbers(workers_note: str = "") -> str:
 
         scorer = json.loads(jpath.read_text())
 
-    import json as _json
-
-    params = _json.loads((RESULTS_DIR / "figures" / "params.json").read_text()) if (RESULTS_DIR / "figures" / "params.json").exists() else {}
-
     rule_sol, rule_evals = _aggregate(tier2, ("rules",), e2)
     learned_sol, learned_evals = _aggregate(tier2, ("learned",), e2)
     best_sol, best_evals = _aggregate(tier2, STRUCTURED, e2)
+    tier3 = load_results("tier3")
+    learned_sol_t3, _ = _aggregate(tier3, ("learned",), 1)
+    best_fixed_sol_t3, _ = _aggregate(tier3, STRUCTURED, 1)
+    ten_plug = [r for r in screening_all if r["plugs"] == 10 and r["probe_rank"] is not None]
 
     raw_ranks = np.array([r["raw_rank"] for r in screening_all]) if screening_all else np.array([])
     ctx = dict(
@@ -184,6 +189,10 @@ def make_numbers(workers_note: str = "") -> str:
         est_mae_cnn=scorer.get("mae", 0.0), est_mae_eng=scorer.get("mae_englishness_affine", 0.0),
         est_rho_cnn=scorer.get("spearman_cnn", 0.0), est_rho_eng=scorer.get("spearman_englishness", 0.0),
         numba_speedup=_numba_speedup(),
+        raw_rank_ten=int(np.median([r["raw_rank"] for r in ten_plug])) if ten_plug else 0,
+        probe_rank_ten=int(np.median([r["probe_rank"] for r in ten_plug])) if ten_plug else 0,
+        learned_sol_t3=learned_sol_t3,
+        best_fixed_sol_t3=best_fixed_sol_t3,
     )
     text = TEMPLATE.format(**ctx)
     PAPER_DIR.mkdir(exist_ok=True)

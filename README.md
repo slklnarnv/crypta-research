@@ -128,8 +128,8 @@ Findings, stated plainly:
    budget, while every decomposed strategy solves 60–65% on tier 2.
 2. **Adaptive controllers buy speed, not success.** On tier 2, success rates
    of all structured strategies are statistically indistinguishable, but the
-   rule-based and learned controllers reach their solutions with ~2.4× fewer
-   median evaluations than the fixed schedules.
+   adaptive controllers reach their solutions with ~2.2–2.7× fewer median
+   evaluations than the fixed schedules.
 3. **The learned controller does not generalize out of distribution.** It was
    trained on tiers 1–2 only and solves 0% of tier 3, where the fixed
    structured strategies still solve half the instances — the honest cost of a

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from ..enigma.machine import EnigmaKey, to_ints, to_text
+from ..enigma.machine import to_ints, to_text
 from ..enigma.wiring import REFLECTOR_NAMES, ROTOR_NAMES
 from .strategies import run
 from .workspace import ACTIONS, Problem, Workspace

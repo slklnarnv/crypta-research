@@ -18,8 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..bench.runner import RESULTS_DIR
-from ..enigma import EnigmaKey, ROTOR_NAMES, to_text
-from ..enigma.kernels import decrypt  # noqa: F401  (re-exported for tests)
+from ..enigma import EnigmaKey, to_text
 from ..enigma.machine import EnigmaMachine
 from ..enigma.wiring import ALPHABET, to_ints
 from ..search.workspace import ACTIONS, Problem, Workspace
