@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #04080a;
+  --color-panel: #0a1216;
+  --color-panel2: #0d171c;
+  --color-line: #14242c;
+  --color-phosphor: #3dff9c;
+  --color-glow: #38dcf0;
+  --color-warn: #ffb454;
+  --color-alert: #ff5d5d;
+  --color-dust: #6f948a;
+  --color-ink: #cfe7dd;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-void);
+  background-image:
+    linear-gradient(rgba(61, 255, 156, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 255, 156, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+::selection {
+  background: rgba(61, 255, 156, 0.25);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1a2c34;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #24404a;
+}
+
+.card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+
+.input,
+.select {
+  background: #060c10;
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.input:focus,
+.select:focus {
+  outline: none;
+  border-color: rgba(61, 255, 156, 0.5);
+  box-shadow: 0 0 0 1px rgba(61, 255, 156, 0.2);
+}
+.input::placeholder {
+  color: #3d5a52;
+}
+
+.label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--color-dust);
+  text-transform: uppercase;
+}
+
+.btn {
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  background: var(--color-panel2);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    color 150ms ease;
+}
+.btn:hover:not(:disabled) {
+  border-color: rgba(61, 255, 156, 0.45);
+  color: var(--color-phosphor);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  border-color: rgba(61, 255, 156, 0.5);
+  color: var(--color-phosphor);
+  background: rgba(61, 255, 156, 0.08);
+}
+.btn-primary:hover:not(:disabled) {
+  background: rgba(61, 255, 156, 0.16);
+}
+
+.btn-danger {
+  border-color: rgba(255, 93, 93, 0.5);
+  color: var(--color-alert);
+  background: rgba(255, 93, 93, 0.06);
+}
+.btn-danger:hover:not(:disabled) {
+  background: rgba(255, 93, 93, 0.14);
+}
+
+.checkbox {
+  accent-color: var(--color-phosphor);
+}

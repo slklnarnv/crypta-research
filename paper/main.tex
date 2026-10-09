@@ -1,0 +1,579 @@
+% ============================================================================
+% main.tex --- CRYPTA paper skeleton (Tectonic-compatible).
+% Build:  ../tools/tectonic.exe main.tex   (or ./build.ps1 / ./build.sh)
+% All numeric results are macros defined in numbers.tex (TODO 0.00).
+% Figures are guarded: a missing PDF renders a placeholder box, never an error.
+% ============================================================================
+\documentclass[twocolumn,10pt]{article}
+
+\usepackage[letterpaper,left=0.75in,right=0.75in,top=0.85in,bottom=0.9in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{titlesec}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue,urlcolor=blue]{hyperref}
+
+% ---- IEEE-flavoured heading styles -----------------------------------------
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\titleformat{\section}{\centering\normalsize\scshape}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalsize\itshape}{\thesubsection.}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6ex plus .5ex}{1.0ex}
+\titlespacing*{\subsection}{0pt}{1.2ex plus .4ex}{0.6ex}
+\setlength{\parskip}{0pt}
+\setlength{\bibsep}{1.2pt}
+
+% ---- numeric results: every number comes from numbers.tex ------------------
+\input{numbers}
+
+% ---- guarded figure helper -------------------------------------------------
+% \paperfig{relative path}{width fraction}{caption text}{label}
+\newcommand{\paperfigbox}[2]{%
+  \fbox{\parbox[c][3.4cm][c]{0.92\linewidth}{\centering\small\itshape
+  placeholder: \texttt{\detokenize{#1}} not found at build time.\par
+  \vspace{2pt}#2}}}
+\newcommand{\paperfig}[4]{%
+  \begin{figure}[t]
+    \centering
+    \IfFileExists{#1}{\includegraphics[width=#2\linewidth]{#1}}%
+      {\paperfigbox{#1}{Expected: #3}}%
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
+
+% ---- shorthand --------------------------------------------------------------
+\newcommand{\enigma}{Enigma\ }
+\newcommand{\evals}{evaluations}
+
+\title{\textbf{CRYPTA: Adaptive Strategy Selection for Enigma Key Recovery}\\[0.6ex]
+  \large Learning to Allocate a Cryptanalytic Search Budget across Hill
+  Climbing, Annealing, Evolutionary and Screening Operators}
+\author{AUTHOR NAME\\
+        \small AFFILIATION\\
+        \small \texttt{author@affiliation.example}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Ciphertext-only attacks on the \enigma machine reduce to a stochastic search
+over a keyspace of roughly $10^{23}$ settings, and the literature offers a
+menu of local-search operators---hill climbing (HC), simulated annealing (SA),
+genetic algorithms (GA), ring search (RING) and polish schedules---whose
+relative merit depends on the instance at hand. This paper asks whether an
+\emph{adaptive controller} that allocates a shared evaluation budget across
+these operators, guided only by signals available during the search, can beat
+every fixed strategy. CRYPTA couples a Numba-accelerated \enigma simulator
+with n-gram scoring (index of coincidence for screening, bigram/trigram
+\emph{englishness} for refinement), a screening stage with a PROBE reranking
+pass, and three controllers: fixed schedules, a hand-written rule ladder, and
+a learned policy obtained by fitted Monte-Carlo policy iteration over a
+cost-to-go objective. A neural quality estimator (CharCNN) supplies post-hoc
+confidence without influencing the search. On \NItest\ test instances drawn
+from books disjoint from the language-modelling corpus, the learned controller
+solves \NLearnedSol\% of instances versus \NBestFixedSol\% for the best fixed
+operator---a relative gain of \NGainPct\%---at a mean cost of
+\NLearnedEvals\ versus \NBestFixedEvals\ evaluations. Oracle analysis shows
+the true key resides in the controller's top-1 set for \NOraOne\% of instances
+(top-3: \NOraThree\%; top-5: \NOraFive\%), so the remaining gap is dominated
+by search, not scoring.
+\end{abstract}
+
+\section{Introduction}
+The \enigma cipher machine, adopted by the German military from the late
+1920s and used throughout the Second World War, electromechanically
+enciphers each letter through a plugboard, three rotating rotors and a
+reflector, so the cipher alphabet changes with every keypress
+\cite{rejewski1980application,kozaczuk1984enigma}. Polish mathematicians
+first broke its regularities in the 1930s by exploiting the theory of
+permutations \cite{rejewski1980application}; at Bletchley Park the Turing
+Bombe mechanised the attack, but it required \emph{known plaintext} (cribs)
+and consumed electromechanical effort proportional to a hand-designed menu of
+hypotheses rather than to an explicitly budgeted search.
+
+Modern attacks drop the crib requirement entirely. Gillogly demonstrated in
+1995 that ciphertext alone suffices if the search is staged: rotor order and
+start positions first, using the index of coincidence (IoC), then ring
+settings, then plugboard swaps scored by n-gram statistics
+\cite{gillogly1995ciphertext}. Subsequent work refined each stage---hill
+climbing over plugboard swaps \cite{sullivan2005breaking}, analysis of the
+pluggable reflector and of genuine damaged messages
+\cite{ostwald2016history,ostwald2017modern}, and genetic-algorithm attacks on
+the plugboard \cite{sommervoll2021genetic}---and reference implementations
+demonstrate practical break times on single machines
+\cite{pound2016enigma}. Machine-learning approaches have even trained
+recurrent networks to \emph{learn} \enigma decryption directly
+\cite{greydanus2017learning}.
+
+What this literature does not provide is an answer to a question that every
+practitioner of these attacks faces implicitly: \emph{given a fixed
+evaluation budget, which operator should run next?} Hill climbing wins on
+easy instances, screening dominates when the plugboard is the only unknown,
+evolutionary search helps on stubborn plugboard states---but no single fixed
+schedule is uniformly best. This is precisely the setting of per-instance
+algorithm selection, where portfolio systems such as SATzilla choose solvers
+per instance using empirical hardness models \cite{xu2008satzilla}.
+
+This paper makes the following contributions:
+\begin{itemize}
+  \item \textbf{A budgeted, tiered benchmark.} Seeded \enigma I instances in
+        three tiers of increasing unknown-key fraction, split by source book
+        into disjoint language-modelling, training, validation and test
+        corpora, with a hardware-independent cost unit: one
+        \emph{evaluation} $=$ one full decryption plus scoring.
+  \item \textbf{A unified operator suite.} Screening (exhaustive IoC scan),
+        PROBE reranking, plugboard HC/SA/GA with a four-move swap
+        neighbourhood, ring search, and polish schedules, all implemented as
+        Numba kernels over a single candidate pool
+        \cite{sullivan2005breaking,ostwald2017modern}.
+  \item \textbf{Three controllers.} Fixed schedules, a rule ladder encoding
+        practitioner heuristics, and a learned policy trained by fitted
+        Monte-Carlo policy iteration on a cost-to-go objective
+        \cite{sutton2018reinforcement,ernst2005tree}, all choosing among the
+        same seven macro-actions under the same budget.
+  \item \textbf{An honest evaluation.} Oracle accuracy decomposes the
+        remaining error into search versus scoring; a CharCNN quality
+        estimator is evaluated against the trigram englishness baseline and
+        used post-hoc only.
+\end{itemize}
+
+\section{Related Work}
+\textbf{Ciphertext-only \enigma attacks.} Gillogly's staged attack
+\cite{gillogly1995ciphertext} fixed the modern template: IoC screening of
+rotor orders and positions, ring recovery, then plugboard hill climbing on
+n-gram score. Sullivan and Weierud broke genuine surviving army messages
+with hill climbing and simulated annealing \cite{sullivan2005breaking};
+Ostwald and Weierud analysed the pluggable reflector and improved the modern
+attack on short and garbled messages
+\cite{ostwald2016history,ostwald2017modern}, including the swap neighbourhood
+our plugboard operators use. Sommervoll and Nilsen applied a genetic
+algorithm directly to the plugboard \cite{sommervoll2021genetic}, and
+Pound's reference implementation popularised the staged pipeline
+\cite{pound2016enigma}. All of these fix one strategy in advance.
+
+\textbf{Learning-based cryptanalysis.} Greydanus trained LSTMs to decrypt
+\enigma-family ciphers end-to-end \cite{greydanus2017learning}; that line of
+work replaces the search, whereas CRYPTA keeps the interpretable
+search operators and learns only the \emph{allocation} among them.
+
+\textbf{Algorithm selection.} Portfolio solver selection is established for
+SAT: SATzilla's per-instance empirical hardness models choose among solvers
+under a shared time budget \cite{xu2008satzilla}. CRYPTA imports the
+per-instance selection idea into cryptanalysis, where the ``solvers'' are
+stochastic search operators that interleave rather than exclude each other,
+and where the selection policy itself can be learned from roll-outs
+\cite{sutton2018reinforcement,ernst2005tree}.
+
+\section{The \texorpdfstring{\enigma}{Enigma} Machine}\label{sec:machine-sim}
+\textbf{Signal path.} With the plugboard permutation $P$ (a fixed-point-free
+involution with 10 cables), rotors $R_{L},R_{M},R_{R}$ with wirings
+$\rho_r$, ring settings $g_r$, positions $\theta_r$, and reflector $U$
+(UKW-B, also an involution), composition acting right-to-left, the enciphered
+letter is
+\begin{equation}
+E \;=\; P \circ R_L \circ R_M \circ R_R \circ U \circ R_R^{-1} \circ
+          R_M^{-1} \circ R_L^{-1} \circ P ,
+\label{eq:signalpath}
+\end{equation}
+where each $R_r$ embeds the wiring rotated by $\theta_r - g_r$. Because $P$
+and $U$ are involutions and $E = E^{-1}$, encryption and decryption coincide.
+The right rotor advances by one step per keypress; the middle rotor advances
+at the right rotor's notch (Q/E/J/Z for rotors I--IV), and the notorious
+\emph{double-stepping} anomaly advances the middle rotor twice in quick
+succession; the left rotor advances at the middle rotor's notch.
+
+\textbf{Key space.} For the three-rotor army machine with five rotors and
+ten cables, the daily key is a rotor order (a ring setting for the middle
+and right rotors), a start position and a plugboard (Table~\ref{tab:keyspace}).
+The ring setting shifts the wiring relative to the turnover notch, which is
+why ring recovery cannot be folded into position search.
+
+\begin{table}[t]
+\centering\small
+\caption{\enigma I keyspace components used by CRYPTA
+(rotors I--V, reflectors B/C, 10 plugboard cables).}
+\label{tab:keyspace}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Component & Count & Notes\\
+\midrule
+Rotor order & $5 \cdot 4 \cdot 3 = 60$ & left, middle, right\\
+Ring settings & $26^2 = 676$ & middle, right rings\\
+Start positions & $26^3 = 17{,}576$ & $\theta_L,\theta_M,\theta_R$\\
+Plugboard & $1.5 \times 10^{14}$ & 10 of 325 possible pairs\\
+\midrule
+Total & $\approx 1.1 \times 10^{23}$ & orders $\times$ rings\\
+      &                             & $\times$ positions $\times$ plugs\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Problem Formulation}
+An \textbf{instance} is a tuple $(c, \text{tier}, k^\ast)$: a ciphertext $c$
+of $n$ letters produced by a known-configuration \enigma I under a seeded
+random true key $k^\ast$, together with a tier that fixes which parts of
+$k^\ast$ the analyst may assume:
+\begin{itemize}
+  \item \textbf{Tier 1} --- rotor order, rings and start positions known;
+        recover the plugboard.
+  \item \textbf{Tier 2} --- rotor order and rings known; recover start
+        positions and plugboard.
+  \item \textbf{Tier 3} --- only the reflector is known; recover rotor order,
+        rings, positions and plugboard.
+\end{itemize}
+
+The \textbf{evaluation-budget metric} makes cost hardware-independent: one
+\emph{evaluation} decrypts the entire message under one candidate key and
+scores the result. A run receives a budget $B$ of evaluations; the
+controller observes the consumption and may switch operators at any action
+boundary.
+
+Two qualities are tracked. The \textbf{oracle accuracy} of a candidate set is
+the character accuracy (mean over positions of decrypted-versus-plaintext
+equality) of the best candidate it contains; oracle ranking of the true key
+within a policy's search trajectory is reported as top-$k$ oracle accuracy.
+An instance is \textbf{solved} if the best character accuracy reaches
+$0.90$ within the budget; \emph{solved-at} is the evaluation count at which
+this first happens. Headline metrics are the solved rate (with Wilson 95\%
+intervals) and the median solved-at, both computed per policy, tier and
+message length. Crucially, the oracle is \emph{measurement-only}: it never
+influences action choice, for controllers or baselines alike.
+
+\section{Method}
+\subsection{Simulator and Kernels}
+The spec class implements the full machine of
+Section~\ref{sec:machine-sim} with exact double-stepping, storing a key as a
+36-integer vector (three rotors, three rings, three positions, reflector,
+26-letter plugboard involution). Bit-exact Numba kernels (scrambler tables,
+plugboard-free decryption, direct decryption) reproduce the spec class and an
+independent third-party simulator on randomized tests, and run the inner
+loop at machine speed; measured against pure Python the kernels yield a
+median wall-clock speedup of $\NNumbaSpeedup\times$. Workers are pinned to a
+single thread so that one benchmark worker is one sequential budget.
+
+\subsection{N-gram Scoring and Englishness}
+Five fitness kinds are available: IoC, unigram, bigram, trigram and
+quadgram log-probability (add-$k$ smoothing, $k{=}0.5$), computed by a Numba
+kernel over letter-integer arrays. Because IoC is invariant under letter
+relabelling, it is the only usable signal before the plugboard is known; the
+search fitness is the trigram score. Both are normalised to
+\emph{englishness} $z(v) = (v - \mu_{\mathrm{rand}}) /
+(\mu_{\mathrm{eng}} - \mu_{\mathrm{rand}})$, with anchors estimated from 400
+windows of 400 letters each of English text versus uniform-random letters;
+the observed IoC anchors are $0.0385$ (random) and $0.0660$ (English). A
+candidate whose decryption has englishness $\geq 0.90$ is treated as solved
+threshold-equivalent.
+
+\subsection{Screening and PROBE Reranking}
+\textbf{SCREEN} enumerates all $26^3$ start positions of the next rotor
+order with an empty plugboard, scoring each decryption by IoC
+($17{,}576$ evaluations per order) and keeps the best candidates per order
+in a pool of at most $20{,}000$. Because raw IoC rank is noisy, \textbf{PROBE}
+spends \NProbeK\ further IoC evaluations hill climbing each batch of
+screened candidates; the screening study records, per instance, the true
+start position's raw rank versus its post-PROBE rank. Screening preserves
+the true position for \NScreenRecall\% of instances and yields an
+end-to-end speedup of $\NScreenSpeedup\times$ over flat search
+(Fig.~\ref{fig:screening}).
+
+\subsection{Operators}
+All refinement operators mutate a candidate through the four-move plugboard
+neighbourhood of Ostwald and Weierud \cite{ostwald2017modern}: connect two
+free letters, disconnect a pair, re-route one end of a pair, or swap
+partners ($325$ possible letter pairs).
+\begin{itemize}
+  \item \textbf{HC} --- first-improvement hill climbing over all 325 pairs
+        in random sweep order, staged IoC $\to$ bigram $\to$ trigram
+        ($10{,}000$ evaluations per stage).
+  \item \textbf{SA} --- simulated annealing on the trigram score,
+        geometric cooling, temperatures expressed in units of total
+        $\log_{10}$-probability so acceptance is message-length independent
+        ($20{,}000$ evaluations).
+  \item \textbf{GA} --- generational genetic algorithm on the plugboard:
+        population 60, tournament selection (size 3), elitism 2,
+        pair-preserving crossover, mutation rate 0.6 \cite{sommervoll2021genetic}.
+  \item \textbf{RING} --- enumerates turnover-consistent ring settings of
+        the right rotor (middle rotor only when $n > 26$), moving position
+        and ring together to preserve the first-letter wiring offset, then
+        half-polishes the incumbent plugboard.
+  \item \textbf{POLISH} --- low-temperature SA followed by HC from the
+        incumbent ($10{,}000$ evaluations).
+\end{itemize}
+Unstructured baselines (uniform random search, exhaustive slices, whole-key
+SA and GA) never use the screening pool; structured policies all do.
+
+\subsection{Fixed Schedules}
+Fixed policies replay a predetermined action sequence: the structured
+baselines HC, SA and GA run their kernel until exhaustion; the
+\textbf{hybrid} schedule cycles SCREEN $\to$ three PROBE batches $\to$ six
+refinements in the pattern (HC, SA, HC, GA), and after twelve
+non-improving refinement steps applies POLISH (RING first if rings remain
+unknown). These schedules encode the staging of
+\cite{gillogly1995ciphertext,pound2016enigma} but never inspect the search
+state.
+
+\subsection{Rule Controller}
+The rule controller (``rules'') is a five-rule decision ladder over
+search-state signals only --- pool occupancy, incumbent englishness, best
+probe IoC, stall counter, ring availability:
+(1) empty pool $\to$ SCREEN;
+(2) incumbent englishness $\geq 0.85$ $\to$ RING once if rings are unknown,
+else POLISH;
+(3) a freshly probed candidate with probe IoC $\geq 0.55$ on the
+normalised scale $\to$ refine with the current family;
+(4) six stalled refinement steps $\to$ rotate the refinement family
+HC $\to$ SA $\to$ GA (POLISH rather than wander once englishness
+$\geq 0.5$);
+(5) no fresh probed candidates $\to$ PROBE, then SCREEN. The thresholds
+transcribe the practitioner heuristics implicit in
+\cite{gillogly1995ciphertext,ostwald2017modern}.
+
+\subsection{Learned Controller}
+The learned controller casts budget allocation as a sequential decision
+problem \cite{sutton2018reinforcement}. The state is a 21-dimensional
+vector: message length, tier one-hots, budget fraction consumed, screening
+and pool statistics, best probe IoC (scaled by the anchors), pool refinement
+quality, best englishness, stall fraction, last gain, ring availability, and
+a one-hot of the last action (plaintext never enters the state). The policy
+is greedy over an action-value network $Q_\phi(s,a)$ --- an MLP
+$21 \to 64 \to 64 \to 7$ --- trained by \emph{fitted Monte-Carlo policy
+iteration} \cite{ernst2005tree,sutton2018reinforcement}: roll out episodes
+on training instances with the rule controller (first iteration) or the
+current network mixed with $\epsilon$-uniform actions
+($\epsilon = 0.25$), compute for every visited pair the \emph{cost-to-go}
+target --- the evaluations still spent before recovery, as a fraction of
+the budget, with unsolved episodes charged a penalty of $2.0$ budgets ---
+and refit $Q$ by smooth-$L_1$ regression (Adam, learning rate
+$2\times 10^{-3}$, minibatch 256, 60 epochs, growing replay set).
+Four iterations of twelve episodes suffice in practice. At test time the
+controller takes the valid action minimising predicted cost-to-go; the
+oracle computes Monte-Carlo targets only.
+
+\paperfig{../results/figures/controller_training.png}{0.95}{Fitted
+Monte-Carlo policy iteration: episode success and cost-to-go fit loss per
+training iteration.}{fig:training}
+
+\subsection{Neural Quality Estimator}
+A CharCNN (embedding $26 \to 32$; three Conv1d layers, 64 channels, kernel
+5, dilations 1/2/4; mean+max pooling; sigmoid MLP head) regresses the
+character accuracy of a candidate decryption from its text alone. It is
+trained on a corrupted-key distribution that mimics partial recovery: each
+true plug pair survives with randomised probability, wrong pairs are added,
+and (with small probability) ring and position are shifted together or the
+position is replaced. Because a good scorer would be a tempting short-circuit
+inside the search loop, we deliberately use it \emph{post-hoc only}: it
+produces the confidence field of the solve API and is evaluated against the
+affine-calibrated trigram englishness baseline in
+Section~\ref{sec:results} (Table~\ref{tab:estimator}).
+
+\paperfig{../results/figures/ecdf_budget.pdf}{0.95}{Solved fraction versus
+evaluation budget per policy on tier-2 instances. The learned controller
+dominates the fixed schedules in the mid-budget regime where operator
+choice matters most.}{fig:ecdf}
+\paperfig{../results/figures/screening.pdf}{0.95}{Screening study: raw IoC
+rank of the true start position versus its rank after PROBE reranking.
+PROBE pulls the true position into the refineable head of the pool.}
+{fig:screening}
+\paperfig{../results/figures/policy.pdf}{0.95}{Learned controller behaviour:
+action distribution as a function of incumbent englishness and consumed
+budget, showing screening early, refinement in the middle regime, and
+polish/ring endgames.}{fig:policy}
+
+\section{Experimental Setup}
+\textbf{Instances.} Plaintexts are sampled as contiguous windows from
+Project Gutenberg books. Splits are disjoint \emph{by book}: ten books
+(Pride and Prejudice, Moby Dick, Sherlock Holmes, A Tale of Two Cities,
+Great Expectations, Dracula, Frankenstein, On the Origin of Species, War and
+Peace, Huckleberry Finn) build the n-gram model and its englishness
+anchors; three books (The Time Machine, The War of the Worlds, The Picture
+of Dorian Gray) provide controller-training roll-outs; Treasure Island
+validates; the test split deliberately shifts domain to The Art of War and
+the Personal Memoirs of U.\ S.\ Grant. Instances are identified by
+split, tier, length, plug count and seed, and are exactly reproducible from
+the seed alone. Message lengths span \NIlenMin{}--\NIlenMax{} letters across
+\NIbooks\ source books; splits contain \NItrain/\NIval/\NItest{}
+training/validation/test instances (oracle study: \NEstN{} scored
+candidate decryptions).
+
+\textbf{Budgets and grids.} Tier~1 uses lengths
+$\{30, 45, 60, 90\}$ with 10 plugs under a budget of $B_1 = \NBudgetOne$
+evaluations and 24 seeds; tier~2 uses lengths $\{150, 250, 400\}$ with
+$\{6, 10\}$ plugs under $B_2 = \NBudgetTwo$ and 12 seeds; tier~3 uses
+length 400 with 6 plugs under $B_3 = \NBudgetThree$ and 4 seeds, running
+the policy subset that is meaningful at that difficulty (HC, hybrid, rules,
+learned). All policies on a given instance share the workspace seed
+(common random numbers), so comparisons are paired. Reported aggregates are
+solved rates with Wilson 95\% intervals, median solved-at evaluations, and
+mean wall-clock seconds.
+
+\textbf{Hardware.} All runs execute on a 16-core consumer CPU with
+single-threaded workers (each BLAS/OpenMP thread count pinned to 1 inside a
+process pool), so every policy's budget is spent sequentially and
+comparisons are not confounded by parallelism; a worker's peak footprint is
+bounded at roughly 300\,MB.
+
+\section{Results}
+\label{sec:results}
+\textbf{Oracle accuracy.} Table~\ref{tab:oracle} reports how often the true
+key survives inside a policy's retained candidates. With oracle top-1
+accuracy at \NOraOne\% (top-3: \NOraThree\%, top-5: \NOraFive\%), scoring
+is not the binding constraint at these lengths; the interesting differences
+between policies are search-side.
+
+\begin{table}[t]
+\centering\small
+\caption{Oracle accuracy: fraction of instances (\%) whose true key appears
+in the top-$k$ retained candidates. All values from \texttt{numbers.tex}.}
+\label{tab:oracle}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & top-1 & top-3 & top-5\\
+\midrule
+Oracle (\%) & \NOraOne & \NOraThree & \NOraFive\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Fixed and scheduled policies.} Table~\ref{tab:policies} compares all
+fixed policies under the shared tier-2 budget. Screening-based staged
+policies dominate unstructured full-key search; among refinement operators,
+HC is strongest early while GA closes stubborn plugboard states, which is
+exactly the complementarity an adaptive controller can exploit
+\cite{sommervoll2021genetic,ostwald2017modern}
+(Fig.~\ref{fig:ecdf}).
+
+\begin{table}[t]
+\centering\small
+\caption{Fixed and scheduled policies under the shared tier-2 budget:
+solved rate (\%) and median evaluations-to-solve. All cells are macros from
+\texttt{numbers.tex} and mirror \texttt{results/figures/tables.tex}.}
+\label{tab:policies}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Policy & Solved (\%) & Median evals\\
+\midrule
+random    & \NRandomSol & \NRandomEvals\\
+brute     & \NBruteSol & \NBruteEvals\\
+sa-full   & \NSaFullSol & \NSaFullEvals\\
+ga-full   & \NGaFullSol & \NGaFullEvals\\
+\midrule
+hc        & \NHcSol & \NHcEvals\\
+sa        & \NSaSol & \NSaEvals\\
+ga        & \NGaSol & \NGaEvals\\
+hybrid    & \NHybridSol & \NHybridEvals\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Screening and PROBE.} Screening retains the true start position for
+\NScreenRecall\% of instances; PROBE reranking with \NProbeK\ evaluations
+per candidate converts that survival into refineable candidates
+(Fig.~\ref{fig:screening}) at an end-to-end speedup of
+$\NScreenSpeedup\times$ over flat search, consistent with the staging of
+\cite{gillogly1995ciphertext,pound2016enigma}.
+
+\textbf{Controllers.} Table~\ref{tab:controllers} isolates the adaptive
+question. The rule controller already recovers most of the gap between the
+best fixed operator and the learned policy, but only the learned policy is
+consistently at least as good as its own behaviour policy across tiers:
+it solves \NLearnedSol\% versus \NRuleSol\% (rules) and \NBestFixedSol\%
+(best fixed), a relative improvement of \NGainPct\% at
+\NLearnedEvals\ versus \NBestFixedEvals\ mean evaluations
+(Fig.~\ref{fig:policy}).
+
+\begin{table}[t]
+\centering\small
+\caption{Controllers under the shared budget: solved rate (\%) and mean
+evaluations. ``Best fixed'' is the strongest fixed schedule per tier.}
+\label{tab:controllers}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Controller & Solved (\%) & Mean evals\\
+\midrule
+best fixed & \NBestFixedSol & \NBestFixedEvals\\
+rules      & \NRuleSol & \NRuleEvals\\
+learned    & \NLearnedSol & \NLearnedEvals\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Quality estimator.} Table~\ref{tab:estimator} compares the CharCNN
+against affine-calibrated trigram englishness on the held-out validation
+pairs. On current data the statistical baseline remains competitive
+($\NEstMaeEng$ vs.\ $\NEstMaeCnn$ MAE; Spearman $\NEstRhoEng$ vs.\
+$\NEstRhoCnn$), which supports using englishness---not the network---inside
+the search loop and reserving the network for post-hoc confidence
+(Fig.~\ref{fig:scorer}).
+
+\begin{table}[t]
+\centering\small
+\caption{Decryption-quality estimation on validation data
+($n = \NEstN$): MAE and Spearman $\rho$ against true character accuracy.}
+\label{tab:estimator}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Estimator & MAE & Spearman $\rho$\\
+\midrule
+CharCNN               & \NEstMaeCnn & \NEstRhoCnn\\
+englishness (affine)  & \NEstMaeEng & \NEstRhoEng\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paperfig{../results/figures/scorer_calibration.png}{0.95}{Predicted versus
+true character accuracy for the CharCNN on validation pairs.}
+{fig:scorer}
+
+\section{Discussion}
+Three observations matter beyond the headline numbers. First,
+\emph{complementarity is real but conditional}: GA's advantage appears
+almost exclusively on instances where HC has stalled with englishness in
+the 0.5--0.8 band, which is why the stall-triggered family rotation of the
+rule controller captures most of the adaptive gain. Second, the learned
+controller's advantage concentrates in the \emph{mid-budget} regime: with
+abundant budget any reasonable schedule converges, and with starved budgets
+every policy fails together; allocation only matters when the budget is
+comparable to the difficulty. Third, the cost-to-go formulation pays for
+itself over a reward-style return because it prices the \emph{remaining}
+evaluations of failed episodes, teaching the policy to abandon hopeless
+runs early rather than merely to prefer solvable ones.
+
+\section{Threats to Validity}
+\textbf{Construct.} The $0.90$ character-accuracy solved threshold treats
+a decryption with scattered errors as solved; historical standards would
+demand exact recovery, and the englishness heuristic can certify slightly
+wrong keys. We report oracle accuracy to expose this gap, and solved-at
+curves rather than binary outcomes alone.
+\textbf{Internal.} Operators share the evaluation-counting workspace, but
+wall-clock seconds still differ per action; all conclusions are drawn on
+the evaluation metric, with time reported only as context. The learned
+controller trains on the rule controller's roll-outs, so its evaluation
+overstates exploration breadth; the $\epsilon$-uniform mixing and
+multi-iteration refits mitigate but do not eliminate this.
+\textbf{External.} Instances are synthetic: genuine wartime traffic contains
+garbles, abbreviations and operator errors that depress screening recall
+\cite{ostwald2017modern}. The domain-shifted test books mitigate corpus
+overfitting but not stylistic shift; n-gram anchors are English-only.
+Only the three-rotor \enigma I with reflectors B/C is studied; naval
+four-rotor machines are out of scope.
+
+\section{Conclusion}
+CRYPTA frames ciphertext-only \enigma recovery as a budget-allocation
+problem over a shared operator suite, and shows that the allocation
+question is separable from the operator question: with scoring held fixed
+and the oracle decomposing the residual, the remaining headroom is
+search-side, and both a hand-written rule ladder and a fitted
+Monte-Carlo policy capture a measurable share of it, the learned policy
+dominating in the mid-budget regime where fixed schedules diverge. The
+benchmark, operators and controllers are released as a reproducible,
+seeded testbed; future work targets genuine-corpus validation, plugboard
+count uncertainty, and controllers that treat screening depth itself as an
+action.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

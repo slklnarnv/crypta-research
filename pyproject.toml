@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crypta"
+version = "0.1.0"
+description = "CRYPTA: learning to select cryptanalytic search strategies for Enigma key recovery"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "AUTHOR NAME" }]
+dependencies = [
+  "numpy>=1.26",
+  "numba>=0.60",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+  "torch>=2.2",
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "py-enigma>=0.1"]
+
+[project.scripts]
+crypta = "crypta.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["crypta*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

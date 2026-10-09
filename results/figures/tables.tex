@@ -1,0 +1,44 @@
+% (a) tier2: per-policy success and median evaluations to solve
+\begin{tabular}{lrrrr}
+\toprule
+Policy & Runs & Solved & Success (95\% CI) & Median evals \\
+\midrule
+random & 72 & 0 & 0.00 [0.00, 0.05] & -- \\
+brute & 72 & 0 & 0.00 [0.00, 0.05] & -- \\
+sa_full & 72 & 2 & 0.03 [0.01, 0.10] & 4,225,000 \\
+ga_full & 72 & 7 & 0.10 [0.05, 0.19] & 2,943,156 \\
+hc & 72 & 46 & 0.64 [0.52, 0.74] & 201,000 \\
+sa & 72 & 47 & 0.65 [0.54, 0.75] & 217,728 \\
+ga & 72 & 43 & 0.60 [0.48, 0.70] & 217,680 \\
+hybrid & 72 & 45 & 0.62 [0.51, 0.73] & 200,768 \\
+rules & 72 & 45 & 0.62 [0.51, 0.73] & 81,062 \\
+learned & 72 & 44 & 0.61 [0.50, 0.72] & 97,581 \\
+\bottomrule
+\end{tabular}
+
+% (b) screening: rank medians by message length and plug count
+\begin{tabular}{rrrrrr}
+\toprule
+Length & Plugs & $N$ & Med.\ raw rank & Med.\ probe rank & Med.\ improvement \\
+\midrule
+150 & 6 & 12 & 16 & 43 & x0.26 \\
+150 & 10 & 12 & 2,296 & 1 & x20.00 \\
+250 & 6 & 12 & 0 & 0 & x0.00 \\
+250 & 10 & 12 & 7,192 & 160 & x7.57 \\
+400 & 6 & 12 & 0 & 0 & -- \\
+400 & 10 & 12 & 904 & 0 & x637.00 \\
+\bottomrule
+\end{tabular}
+
+% (c) scorer evaluation comparison
+\begin{tabular}{lr}
+\toprule
+Metric & Value \\
+\midrule
+MAE (CNN) & 0.0633 \\
+MAE (englishness, affine) & 0.0880 \\
+Spearman $\rho$ (CNN) & 0.900 \\
+Spearman $\rho$ (englishness) & 0.831 \\
+Samples & 3968 \\
+\bottomrule
+\end{tabular}

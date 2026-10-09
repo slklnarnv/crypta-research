@@ -1,0 +1,20 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# node
+node_modules/
+dist/
+
+# data (regenerable via `crypta build-ngrams`)
+data/
+
+# large toolchain binary (see docs/reproducing.md for the download)
+tools/
+
+# logs live in results/logs; results themselves are committed as evidence
+*.log
+!results/logs/*.log
