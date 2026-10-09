@@ -1,14 +1,15 @@
 # CRYPTA
 
-A program that breaks Enigma-encrypted messages without knowing the key,
+A program that attempts to break Enigma messages without knowing the key,
 and a benchmark comparing how well different search strategies do it.
 
 Enigma has far too many possible keys to try them all. But the search
 splits up nicely: a statistical filter first finds the likely rotor
 settings, then local search finds the plugboard wiring. CRYPTA implements
 that pipeline and lets three "brains" run it - a fixed schedule, a
-hand-written rule set, and a small neural network trained on millions of
-practice puzzles. The benchmark answers one question: does the learned
+hand-written rule set, and a small neural network trained on ~290
+self-generated practice episodes (~170k recorded decisions, training-split
+books only; the benchmark uses a disjoint test split). The benchmark answers one question: does the learned
 brain find keys with less work than the hand-written approaches?
 
 Inspired by Veritasium's Enigma video and a few other Enigma documentaries.
@@ -113,6 +114,9 @@ is seeded and resumable: `crypta/attacks/p1030680.py`.
 - **Controllers.** A fixed round-robin schedule, a rule-based controller, and
   a learned action-value network trained on cost-to-go targets (evaluations
   still needed to recovery), all drawing from the same seven actions.
+- **`rules-b` budget scaling.** A variant of the rule controller that sizes
+  each refinement slice 0.5x/1x/2x by observed progress; measured
+  separately as the `rulesb` experiment.
 
 ## Benchmark summary
 
@@ -120,7 +124,11 @@ Results below are generated (`crypta bench …`, `crypta figures`; 1,768 runs on
 a 16-core consumer CPU). Success = character accuracy ≥ 0.9 within the tier
 budget (common random numbers across policies; see `docs/reproducing.md`).
 "Median evals" is the median evaluation count at which solved runs first
-reached ≥ 0.9 accuracy, on tier 2.
+reached ≥ 0.9 accuracy, on tier 2. Sample sizes: 96 runs per policy on
+tier 1, 72 on tier 2, 4 on tier 3 (all ten policies on tiers 1-2, four
+on tier 3). Wilson 95% intervals on tier-2 success are roughly ±11
+points. The learned rows are from the retrained controller whose
+training distribution includes tier 3.
 
 | Policy  | tier 1 | tier 2 | tier 3 | median evals (tier 2) |
 |---------|-------:|-------:|-------:|----------------------:|
@@ -142,9 +150,12 @@ Findings, stated plainly:
    full key (random, brute, whole-key SA/GA) solves almost nothing within
    budget, while every decomposed strategy solves 60–65% on tier 2.
 2. **Adaptive controllers buy speed, not success.** On tier 2, success rates
-   of all structured strategies are statistically indistinguishable, but the
-   adaptive controllers reach their solutions with ~2.2–2.7× fewer median
-   evaluations than the fixed schedules.
+   of all structured strategies are statistically indistinguishable - paired
+   McNemar tests on the common-random-number runs: learned vs hc 3 vs 8
+   discordant (exact p = 0.23), learned vs rules p = 0.34 - but the adaptive
+   controllers reach their solutions with ~2.2–2.7× fewer median evaluations
+   than the fixed schedules. On tier 1 the learned controller is
+   significantly *worse* than plain HC (20 vs 5 discordant, p = 0.004).
 3. **The learned controller does not generalize to tier 3 — and a retraining
    round with tier-3 episodes did not fix it.** It still solves 0% of tier 3
    (fixed schedules: 50%). Widening the training distribution improved the
@@ -154,6 +165,10 @@ Findings, stated plainly:
    the true start position at median rank ~1,600 (10 plugs, 250–400 letters)
    and the 600-evaluation probe climb pulls it to ~0–14 (72-row study in
    `results/screening.json`).
+
+![Tier-2 success rate by message length](results/figures/success_by_length_tier2.png)
+
+![Tier-2 ECDF of evaluations to solve](results/figures/ecdf_tier2.png)
 
 ## Repository layout
 
@@ -200,9 +215,11 @@ Delivered since the first release:
   improvements and shrinks slices on stagnation; measured by
   `crypta bench rulesb` (see results).
 - **Wider controller training** - the learned controller now trains on a
-  distribution spanning tiers 1-3 (including the 30M-budget tier-3 regime),
-  fixing the out-of-distribution failure reported in the first benchmark
-  round.
+  distribution spanning tiers 1-3 (including the 30M-budget tier-3
+  regime). This improved the hard 400-letter/10-plug tier-2 cell
+  (58% -> 75%) but did NOT close the tier-3 transfer gap - the benchmark
+  table above already reflects the retrained controller, and tier 3 is
+  still 0/4.
 
 Next candidates: continuous budget shares for the learned controller,
 Enigma M4 cryptanalysis, more seeds for tighter intervals.
