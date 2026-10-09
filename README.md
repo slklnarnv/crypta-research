@@ -1,22 +1,18 @@
 # CRYPTA
 
-Learning to select cryptanalytic search strategies for Enigma key recovery.
-CRYPTA breaks Enigma I ciphertexts by decomposing the problem — rotor settings
-screened by index of coincidence, plugboards refined by n-gram-guided local
-search — and treats the *orchestration* of those search operators as a
-sequential decision problem. Seven macro-actions (SCREEN, PROBE, HC, SA, GA,
-RING, POLISH) are available to every solver; a hand-written rule controller
-and a Q-function trained by fitted Monte-Carlo policy iteration decide which
-one runs next. Unstructured full-key baselines (random search, brute force,
-whole-key annealing and GA) share the same kernels, so the comparison isolates
-the value of the decomposition and the decisions.
+A program that breaks Enigma-encrypted messages without knowing the key,
+and a benchmark comparing how well different search strategies do it.
 
-**Research question.** Does an adaptive controller that watches the search
-state recover Enigma keys with fewer decryption evaluations than fixed
-schedules and unstructured baselines, across three key-recovery tiers?
+Enigma has far too many possible keys to try them all. But the search
+splits up nicely: a statistical filter first finds the likely rotor
+settings, then local search finds the plugboard wiring. CRYPTA implements
+that pipeline and lets three "brains" run it - a fixed schedule, a
+hand-written rule set, and a small neural network trained on millions of
+practice puzzles. The benchmark answers one question: does the learned
+brain find keys with less work than the hand-written approaches?
 
 Inspired by Veritasium's Enigma video and a few other Enigma documentaries.
-We also ran it against real WWII ciphertexts - see *Real wartime ciphers*.
+I also ran it against real WWII ciphertexts - see *Real wartime ciphers*.
 
 ## What it does
 
@@ -89,13 +85,13 @@ crypta serve            # http://127.0.0.1:8000, OpenAPI docs at /docs
 
 Sanity check against real history: the original U-264 ciphertext
 (intercepted November 1942, broken in 2006 by Stefan Krah's M4 project)
-fed to our M4 implementation with the published settings reproduces the
+fed to the M4 implementation with the published settings reproduces the
 known plaintext: "VON VON JLOOKS ... BEI ANGRIFF UNTER WASSER
 GEDRUECKT ..." - see `tests/test_u264.py`.
 
-We also tried P1030680 (U-534, May 1945): a 72-letter message that has
+Also tried P1030680 (U-534, May 1945): a 72-letter message that has
 never been broken. It is from the "Thetis" key net, whose codebooks are
-lost, and it is the same message featured in the Veritasium video. Our
+lost, and it is the same message featured in the Veritasium video. My
 attempt (German trigram scoring plus plugboard hill climbing over a sample
 of the search space) found nothing - expected at this length. The attack
 is seeded and resumable: `crypta/attacks/p1030680.py`.
@@ -214,7 +210,7 @@ Enigma M4 cryptanalysis, more seeds for tighter intervals.
 ## Acknowledgements
 
 - [Veritasium](https://www.veritasium.com/) - the Enigma video that started
-  this project; it features the unbroken message P1030680
+  this project;
 - [Jared Owen](https://www.youtube.com/watch?v=ybkkiGtJmkM) - Enigma working
   principle animation
 - [The Crypto Museum](https://www.cryptomuseum.com/crypto/enigma/index.htm) -
@@ -226,14 +222,9 @@ Enigma M4 cryptanalysis, more seeds for tighter intervals.
 - [Stefan Krah](https://www.bytereef.org/m4_project.html) - M4 Message
   Breaking Project; its hill-climbing attack is what our plugboard search
   follows, and it broke the U-264 message
-- [Enigma@Home](https://enigmaathome.net/) - still working on P1030680
 - [Project Gutenberg](https://www.gutenberg.org/) - English and German corpora
 - [py-enigma](https://py-enigma.readthedocs.io/) - independent simulator,
   used as the oracle in our tests
 ## License
 
-MIT.
-
-## Citation
-
-Placeholder — cite as the CRYPTA preprint once available.
+MIT
