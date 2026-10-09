@@ -3,17 +3,25 @@
 A program that attempts to break Enigma messages without knowing the key,
 and a benchmark comparing how well different search strategies do it.
 
-Enigma has far too many possible keys to try them all. But the search
-splits up nicely: a statistical filter first finds the likely rotor
-settings, then local search finds the plugboard wiring. CRYPTA implements
-that pipeline and lets three "brains" run it - a fixed schedule, a
-hand-written rule set, and a small neural network trained on ~290
-self-generated practice episodes (~170k recorded decisions, training-split
-books only; the benchmark uses a disjoint test split). The benchmark answers one question: does the learned
-brain find keys with less work than the hand-written approaches?
+The keyspace is about 10^23 settings - far beyond enumeration. CRYPTA is
+built on the standard ciphertext-only decomposition: an index-of-coincidence
+screen over all rotor positions of each wheel order, followed by plugboard
+recovery via n-gram-guided local search. Around that pipeline it defines a
+shared action space (SCREEN, PROBE, plugboard hill climbing / simulated
+annealing / genetic search, ring recovery, polish) and three controllers
+that allocate the shared evaluation budget across it: a fixed schedule, a
+hand-written rule controller, and a Q-function learned by fitted
+Monte-Carlo policy iteration on ~290 self-generated training episodes
+(~170k recorded decisions; training-split books only, benchmark on a
+disjoint test split).
 
-Inspired by Veritasium's Enigma video and a few other Enigma documentaries.
-I also ran it against real WWII ciphertexts - see *Real wartime ciphers*.
+The benchmark then asks one question: does the learned controller recover
+keys at a lower evaluation cost than the fixed strategies - and does it
+generalize across three increasingly difficult key-recovery tiers?
+
+Inspired by Veritasium's Enigma video and other Enigma documentaries.
+The implementation was also validated against real WWII ciphertexts -
+see *Real wartime ciphers*.
 
 ## What it does
 
