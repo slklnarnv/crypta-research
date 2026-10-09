@@ -113,3 +113,81 @@ def decrypt(key: np.ndarray, ct: np.ndarray) -> np.ndarray:
     out = np.empty_like(ct)
     decrypt_direct(key, ct, out)
     return out
+
+
+# --------------------------------------------------------------------------
+# Enigma M4 kernels (see crypta/enigma/m4.py for the 48-int key layout)
+# --------------------------------------------------------------------------
+
+
+@njit(cache=True, nogil=True, inline="always")
+def _step4(pG, pL, pM, pR, nL, nM):
+    # Greek wheel pG never steps; pL/pM/pR = slow/middle/fast. Moving wheels
+    # VI-VIII carry two notches each (rows of NOTCH_MOV in m4.py), passed in
+    # as nL = notches of the slow wheel, nM = notches of the middle wheel.
+    if pM == nL[0] or pM == nL[1]:  # double step
+        pL = (pL + 1) % 26
+        pM = (pM + 1) % 26
+    elif pR == nM[0] or pR == nM[1]:
+        pM = (pM + 1) % 26
+    pR = (pR + 1) % 26
+    return pG, pL, pM, pR
+
+
+@njit(cache=True, nogil=True)
+def decrypt_direct_m4(key, ct, out):
+    """Decrypt M4 ``ct`` (int64[n]) under the 48-int ``key`` into ``out``."""
+    rG = key[0]
+    rL, rM, rR = key[1], key[2], key[3]
+    gG, gL, gM, gR = key[4], key[5], key[6], key[7]
+    pG, pL, pM, pR = key[8], key[9], key[10], key[11]
+    refl = REFL_M4[key[12]]
+    nL = NOTCH_MOV[rL]
+    nM = NOTCH_MOV[rM]
+    for i in range(ct.shape[0]):
+        pG, pL, pM, pR = _step4(pG, pL, pM, pR, nL, nM)
+        sG = (pG - gG + 26) % 26
+        sL = (pL - gL + 26) % 26
+        sM = (pM - gM + 26) % 26
+        sR = (pR - gR + 26) % 26
+        c = key[16 + ct[i]]
+        c = FWDS_M4[rR, sR, c]
+        c = FWDS_M4[rM, sM, c]
+        c = FWDS_M4[rL, sL, c]
+        c = FWDS_M4[rG, sG, c]
+        c = refl[c]
+        c = BWDS_M4[rG, sG, c]
+        c = BWDS_M4[rL, sL, c]
+        c = BWDS_M4[rM, sM, c]
+        c = BWDS_M4[rR, sR, c]
+        out[i] = key[16 + c]
+    return pG, pL, pM, pR
+
+
+@njit(cache=True, nogil=True)
+def scrambler_table_m4(key, n, table):
+    """Fill ``table[i, x]`` with the four-wheel scrambler image of ``x`` at index i."""
+    rG = key[0]
+    rL, rM, rR = key[1], key[2], key[3]
+    gG, gL, gM, gR = key[4], key[5], key[6], key[7]
+    pG, pL, pM, pR = key[8], key[9], key[10], key[11]
+    refl = REFL_M4[key[12]]
+    nL = NOTCH_MOV[rL]
+    nM = NOTCH_MOV[rM]
+    for i in range(n):
+        pG, pL, pM, pR = _step4(pG, pL, pM, pR, nL, nM)
+        sG = (pG - gG + 26) % 26
+        sL = (pL - gL + 26) % 26
+        sM = (pM - gM + 26) % 26
+        sR = (pR - gR + 26) % 26
+        for x in range(26):
+            c = FWDS_M4[rR, sR, x]
+            c = FWDS_M4[rM, sM, c]
+            c = FWDS_M4[rL, sL, c]
+            c = FWDS_M4[rG, sG, c]
+            c = refl[c]
+            c = BWDS_M4[rG, sG, c]
+            c = BWDS_M4[rL, sL, c]
+            c = BWDS_M4[rM, sM, c]
+            table[i, x] = BWDS_M4[rR, sR, c]
+    return pG, pL, pM, pR

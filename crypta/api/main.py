@@ -33,7 +33,7 @@ _lock = threading.Lock()
 _challenges: dict[str, dict] = {}
 _races: dict[str, "Race"] = {}
 _current_race: str | None = None
-KNOWN_POLICIES = ("random", "brute", "sa_full", "ga_full", "hc", "sa", "ga", "hybrid", "rules", "learned")
+KNOWN_POLICIES = ("random", "brute", "sa_full", "ga_full", "hc", "sa", "ga", "hybrid", "rules", "rules-b", "learned")
 
 
 # --------------------------------------------------------------------------
@@ -244,7 +244,11 @@ class Race:
                 if isinstance(pol, Baseline):
                     ws.baseline_slice(pol.method)
                 else:
-                    ws.step(pol.act(ws))
+                    out = pol.act(ws)
+                    if isinstance(out, tuple):
+                        ws.step(out[0], float(out[1]))
+                    else:
+                        ws.step(out)
                 rec = ws.history[-1]
                 st.evals = ws.evals
                 st.seconds = time.perf_counter() - t0

@@ -104,3 +104,31 @@ def test_solve_returns_recovered_key():
     plugs = res["key"]["plugboard"].split()
     used = sorted("".join(plugs))
     assert len(used) == len(set(used)) and len(plugs) <= 10
+
+
+def test_budget_scale_respected():
+    from crypta.search.workspace import SA
+
+    inst = make_instance("train", 1, 150, 10, 9)
+    ws_half = Workspace(inst.problem(), budget=10**9, seed=9, oracle=inst.oracle)
+    rec = ws_half.step(SA, scale=0.5)
+    assert rec.scale == 0.5
+    assert 8_000 <= ws_half.evals <= 12_500  # SA at half of the 20k slice
+
+    ws_full = Workspace(inst.problem(), budget=10**9, seed=9, oracle=inst.oracle)
+    ws_full.step(SA)
+    assert 18_000 <= ws_full.evals <= 22_500  # a full SA slice is ~20k evals
+
+
+def test_budgeted_rule_controller_runs():
+    from crypta.agent.rules import RuleControllerBudgeted
+
+    # Hard cell: refinement struggles, so the allocator must actually vary
+    # budgets (0.5 on stagnation, 2.0 when a slice pays off).
+    inst = make_instance("train", 2, 150, 10, 0)
+    ws = Workspace(inst.problem(), budget=3_000_000, seed=0, oracle=inst.oracle)
+    run(RuleControllerBudgeted(), ws)
+    scales = {r.scale for r in ws.history}
+    # a run may overshoot the budget by at most one final action slice
+    assert ws.evals <= 3_000_000 + 100_000 and len(ws.history) >= 10
+    assert scales <= {0.5, 1.0, 2.0} and len(scales) >= 2

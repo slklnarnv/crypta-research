@@ -112,6 +112,7 @@ class StepRecord:
     best_score: float
     englishness: float
     accuracy: float  # oracle, nan when no oracle
+    scale: float = 1.0  # budget multiplier applied to this refinement slice
 
 
 class Workspace:
@@ -247,13 +248,21 @@ class Workspace:
     # ------------------------------------------------------------------
     # actions
     # ------------------------------------------------------------------
-    def step(self, action: int) -> StepRecord:
+    def step(self, action: int, scale: float = 1.0) -> StepRecord:
+        """Run one action. ``scale`` multiplies the refinement budget (HC/SA/GA/
+        POLISH/RING only) - the hook for confidence-weighted allocation."""
         if not self.valid_actions()[action]:
             raise ValueError(f"action {ACTIONS[action]} not valid in this state")
         t0 = time.perf_counter()
         prev_best = self.best_score
         self.last_gain = 0.0
-        used = [self._screen, self._probe, self._hc, self._sa, self._ga, self._ring, self._polish][action]()
+        fns = [self._screen, self._probe, self._hc, self._sa, self._ga, self._ring, self._polish]
+        if action == SCREEN:
+            used = fns[SCREEN]()
+        elif action == PROBE:
+            used = fns[PROBE]()
+        else:
+            used = fns[action](scale)
         self.evals += int(used)
         self.seconds += time.perf_counter() - t0
         if action in (HC, SA, GA, RING, POLISH) and self.best_score <= prev_best:
@@ -265,6 +274,7 @@ class Workspace:
             if self.solved_at is None and self.best_accuracy >= SOLVED_ACCURACY:
                 self.solved_at = self.evals
         rec = StepRecord(ACTIONS[action], self.evals, self.seconds, float(self.best_score), self.best_eng, self.best_accuracy)
+        rec.scale = round(scale, 2)
         self.history.append(rec)
         return rec
 
@@ -326,33 +336,35 @@ class Workspace:
         self._offer(key, score)
         return score
 
-    def _hc(self) -> int:
+    def _hc(self, scale: float = 1.0) -> int:
         c = self.next_candidate()
         table = self._table_for(c.key)
         plug = self._start_plug(c)
         P, mp = self.params, self.problem.max_pairs
         evals = 0
         for kind in (IOC, BI, TRI):
-            _, e = ops.hc_plug(table, self.ct, plug, kind, self.tabs, mp, P.hc_max_evals // 3)
+            _, e = ops.hc_plug(table, self.ct, plug, kind, self.tabs, mp, max(int(P.hc_max_evals // 3 * scale), 100))
             evals += e
         self._finish(c, plug, table)
         return evals
 
-    def _sa(self) -> int:
+    def _sa(self, scale: float = 1.0) -> int:
         c = self.next_candidate()
         table = self._table_for(c.key)
         plug = self._start_plug(c)
         P = self.params
-        _, e = ops.sa_plug(table, self.ct, plug, TRI, self.tabs, self.problem.max_pairs, P.sa_evals, P.sa_t0, P.sa_t1)
+        _, e = ops.sa_plug(table, self.ct, plug, TRI, self.tabs, self.problem.max_pairs,
+                           max(int(P.sa_evals * scale), 100), P.sa_t0, P.sa_t1)
         self._finish(c, plug, table)
         return e
 
-    def _ga(self) -> int:
+    def _ga(self, scale: float = 1.0) -> int:
         c = self.next_candidate()
         table = self._table_for(c.key)
         plug = self._start_plug(c)
         P = self.params
-        _, e = ops.ga_plug(table, self.ct, plug, TRI, self.tabs, self.problem.max_pairs, P.ga_evals, P.ga_pop, P.ga_pmut)
+        _, e = ops.ga_plug(table, self.ct, plug, TRI, self.tabs, self.problem.max_pairs,
+                           max(int(P.ga_evals * scale), P.ga_pop), P.ga_pop, P.ga_pmut)
         self._finish(c, plug, table)
         return e
 
@@ -366,17 +378,17 @@ class Workspace:
         out[I_PLUG:] = plug
         return out, float(s), e1 + e2
 
-    def _ring(self) -> int:
+    def _ring(self, scale: float = 1.0) -> int:
         key = self.best_key.copy()
         tune_middle = self.n > 26  # the left rotor can only step on longer messages
         _, e1 = ops.ring_search(key, self.ct, TRI, self.tabs, tune_middle)
-        key, s, e2 = self._polish_key(key, self.params.polish_evals // 2)
+        key, s, e2 = self._polish_key(key, max(int(self.params.polish_evals // 2 * scale), 100))
         self._offer(key, s)
         self.ring_tuned = True
         return e1 + e2
 
-    def _polish(self) -> int:
-        key, s, e = self._polish_key(self.best_key, self.params.polish_evals)
+    def _polish(self, scale: float = 1.0) -> int:
+        key, s, e = self._polish_key(self.best_key, max(int(self.params.polish_evals * scale), 100))
         self._offer(key, s)
         return e
 

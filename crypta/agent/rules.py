@@ -57,3 +57,33 @@ class RuleController(Policy):
         if mask[SCREEN]:
             return SCREEN
         return (HC, SA, GA)[self._family]
+
+
+class RuleControllerBudgeted(RuleController):
+    """Rule controller plus confidence-weighted budget allocation.
+
+    Same action choice as :class:`RuleController`, but each refinement slice
+    gets a budget multiplier derived from observable confidence:
+
+    * 2.0 when the last refinement improved the incumbent meaningfully
+      (gain > 0.02 englishness) or the incumbent looks close (>= 0.7) -
+      double down on a hot streak;
+    * 0.5 after three non-improving refinements - shrink slices, spread the
+      budget across more candidates;
+    * 1.0 otherwise.
+    """
+
+    name = "rules-b"
+
+    def _scale(self, ws: Workspace) -> float:
+        if ws.last_gain > 0.02 or (np.isfinite(ws.best_score) and ws.best_eng >= 0.7):
+            return 2.0  # hot streak or near-solution: double down
+        if ws.since_improve >= 3:
+            return 0.5  # stagnating: shrink slices, spread the budget wider
+        return 1.0
+
+    def act(self, ws: Workspace):
+        action = super().act(ws)
+        if action in (HC, SA, GA, POLISH):
+            return action, self._scale(ws)
+        return action

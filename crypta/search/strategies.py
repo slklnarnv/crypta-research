@@ -116,6 +116,10 @@ def run(policy: Policy | Baseline, ws: Workspace, stop_when_solved: bool = True)
             ws.baseline_slice(policy.method)
         return ws.history
     policy.reset(ws)
-    while not ws.exhausted and not (stop_when_solved and ws.solved):
-        ws.step(policy.act(ws))
+    while not ws.exhausted and not ws.baseline_done and not (stop_when_solved and ws.solved):
+        out = policy.act(ws)
+        if isinstance(out, tuple):  # (action, budget scale) - confidence-weighted
+            ws.step(out[0], float(out[1]))
+        else:
+            ws.step(out)
     return ws.history

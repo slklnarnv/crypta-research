@@ -43,6 +43,8 @@ EXPERIMENTS: dict[str, Experiment] = {
     "tier2": Experiment((2,), (150, 250, 400), (6, 10), 8_000_000, 12, tuple(ALL_POLICIES)),
     # everything but the reflector: an out-of-distribution test for the controllers
     "tier3": Experiment((3,), (400,), (6,), 30_000_000, 4, ("hc", "hybrid", "rules", "learned")),
+    # does confidence-weighted budget allocation beat fixed slices? (tier-2 grid)
+    "rulesb": Experiment((2,), (150, 250, 400), (6, 10), 8_000_000, 12, ("rules", "rules-b")),
 }
 
 
@@ -72,6 +74,10 @@ def make_policy(name: str):
 
     if name == "rules":
         return RuleController()
+    if name == "rules-b":
+        from ..agent.rules import RuleControllerBudgeted
+
+        return RuleControllerBudgeted()
     if name == "learned":
         if "net" not in _POLICY_CACHE:
             _POLICY_CACHE["net"] = load_net()
