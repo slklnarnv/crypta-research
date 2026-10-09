@@ -15,11 +15,8 @@ the value of the decomposition and the decisions.
 state recover Enigma keys with fewer decryption evaluations than fixed
 schedules and unstructured baselines, across three key-recovery tiers?
 
-**Origins.** This project started after watching Veritasium's Enigma video and
-one documentary too many. The hook that stuck was the still-unbroken
-Kriegsmarine message P1030680 (U-534, 1 May 1945) featured in that video -
-so besides building the benchmark, CRYPTA took a real swing at actual
-wartime ciphertexts. See *Real wartime ciphers* below.
+Inspired by Veritasium's Enigma video and a few other Enigma documentaries.
+We also ran it against real WWII ciphertexts - see *Real wartime ciphers*.
 
 ## What it does
 
@@ -90,21 +87,18 @@ crypta serve            # http://127.0.0.1:8000, OpenAPI docs at /docs
 
 ## Real wartime ciphers
 
-The M4 implementation was validated end-to-end on **authentic 1942
-Kriegsmarine traffic**: fed the historical ciphertext of the U-264 message
-(intercepted 25 Nov 1942, broken by Stefan Krah's distributed M4 project in
-2006) with the published historical settings, CRYPTA's simulator and kernels
-recover the published plaintext - "VON VON JLOOKS: ... BEI ANGRIFF UNTER
-WASSER GEDRUECKT ..." (`tests/test_u264.py`).
+Sanity check against real history: the original U-264 ciphertext
+(intercepted November 1942, broken in 2006 by Stefan Krah's M4 project)
+fed to our M4 implementation with the published settings reproduces the
+known plaintext: "VON VON JLOOKS ... BEI ANGRIFF UNTER WASSER
+GEDRUECKT ..." - see `tests/test_u264.py`.
 
-We then pointed the attack machinery at a message nobody has ever broken:
-**P1030680** (U-534, 1 May 1945, 72 letters, key net "Thetis" - whose daily
-key tables are lost), the same message featured in the Veritasium video and
-attacked by Enigma@Home. A bounded ciphertext-only run (German-trigram
-plugboard hill climbing over a seeded sample of the ~8x10^9-configuration
-space) found nothing above noise, as expected at 72 letters against a lost
-key net. The attempt is seeded, resumable and honest:
-`crypta/attacks/p1030680.py`.
+We also tried P1030680 (U-534, May 1945): a 72-letter message that has
+never been broken. It is from the "Thetis" key net, whose codebooks are
+lost, and it is the same message featured in the Veritasium video. Our
+attempt (German trigram scoring plus plugboard hill climbing over a sample
+of the search space) found nothing - expected at this length. The attack
+is seeded and resumable: `crypta/attacks/p1030680.py`.
 
 ## Methods overview
 
@@ -219,30 +213,23 @@ Enigma M4 cryptanalysis, more seeds for tighter intervals.
 
 ## Acknowledgements
 
-CRYPTA stands on the shoulders of the Enigma preservation and
-crypto-history community:
-
-- [Veritasium](https://www.veritasium.com/) - whose Enigma video (featuring
-  the unbroken message P1030680) kicked this off - and
-  [Jared Owen's Enigma animation](https://www.youtube.com/watch?v=ybkkiGtJmkM) -
-  the videos that started this project (Veritasium's also features the
-  unbroken message we attack above)
+- [Veritasium](https://www.veritasium.com/) - the Enigma video that started
+  this project; it features the unbroken message P1030680
+- [Jared Owen](https://www.youtube.com/watch?v=ybkkiGtJmkM) - Enigma working
+  principle animation
 - [The Crypto Museum](https://www.cryptomuseum.com/crypto/enigma/index.htm) -
-  historical wirings, model history, and the U-534 message archive
-- [Michael Hoerenberg - Breaking German Navy Ciphers](https://enigma.hoerenberg.com/) -
-  the U-534 messages and the documentation of unbroken message P1030680
-- [Dirk Rijmenants - Cipher Machines & Cryptology](https://www.ciphermachinesandcryptology.com/en/m4project.htm) -
-  Enigma simulator documentation and the U-264 story and settings
-- [Stefan Krah - M4 Message Breaking Project](https://www.bytereef.org/m4_project.html) -
-  the distributed ciphertext-only hill-climbing attack that CRYPTA's
-  method follows (and the source of the U-264 break)
-- [Enigma@Home](https://enigmaathome.net/) - the ongoing distributed attack
-  on P1030680
-- [Project Gutenberg](https://www.gutenberg.org/) - the English and German
-  corpora behind the language models
-- [py-enigma](https://py-enigma.readthedocs.io/) - the independent simulator
-  used as the correctness oracle in the test suite
-
+  rotor wirings, model history, U-534 message archive
+- [Michael Hoerenberg](https://enigma.hoerenberg.com/) - the U-534 messages
+  and the documentation of P1030680
+- [Dirk Rijmenants](https://www.ciphermachinesandcryptology.com/en/m4project.htm) -
+  simulator docs, and the U-264 settings used in our tests
+- [Stefan Krah](https://www.bytereef.org/m4_project.html) - M4 Message
+  Breaking Project; its hill-climbing attack is what our plugboard search
+  follows, and it broke the U-264 message
+- [Enigma@Home](https://enigmaathome.net/) - still working on P1030680
+- [Project Gutenberg](https://www.gutenberg.org/) - English and German corpora
+- [py-enigma](https://py-enigma.readthedocs.io/) - independent simulator,
+  used as the oracle in our tests
 ## License
 
 MIT.
