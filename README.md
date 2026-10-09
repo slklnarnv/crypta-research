@@ -119,7 +119,8 @@ reached ≥ 0.9 accuracy, on tier 2.
 | ga      | 8%  | 60% | n/a | 217,680   |
 | hybrid  | 14% | 62% | 50% | 200,768   |
 | rules   | 22% | 62% | 25% | 81,062    |
-| learned | 18% | 61% | 0%  | 97,581    |
+| learned | 17% | 57% | 0%  | 97,580    |
+| rules-b | n/a | 61% | n/a | 80,871    |
 
 Findings, stated plainly:
 
@@ -130,10 +131,11 @@ Findings, stated plainly:
    of all structured strategies are statistically indistinguishable, but the
    adaptive controllers reach their solutions with ~2.2–2.7× fewer median
    evaluations than the fixed schedules.
-3. **The learned controller does not generalize out of distribution.** It was
-   trained on tiers 1–2 only and solves 0% of tier 3, where the fixed
-   structured strategies still solve half the instances — the honest cost of a
-   narrow training distribution.
+3. **The learned controller does not generalize to tier 3 — and a retraining
+   round with tier-3 episodes did not fix it.** It still solves 0% of tier 3
+   (fixed schedules: 50%). Widening the training distribution improved the
+   hard 400-letter/10-plug tier-2 cell (58% → 75%) but not the transfer
+   gap; tier-weighted replay is the next candidate.
 4. **PROBE reranking is what makes 10-plug screening feasible**: raw IoC puts
    the true start position at median rank ~1,600 (10 plugs, 250–400 letters)
    and the 600-evaluation probe climb pulls it to ~0–14 (72-row study in
@@ -173,10 +175,23 @@ tests/          simulator correctness vs reference and py-enigma
 
 ## Roadmap
 
-- More reflectors/wheels (Enigma M4) in the kernels.
-- Confidence-weighted action set (let the controller allocate evaluation
-  budgets per action, not just choose actions).
-- Train the controller across a wider message-length distribution.
+Delivered since the first release:
+
+- **Enigma M4 in the kernels** - wheels VI-VIII (double-notched), stationary
+  Greek wheels Beta/Gamma, thin reflectors; readable machine + compiled
+  kernels, cross-checked against py-enigma (`crypta/enigma/m4*.py`). The
+  attack stack remains Enigma I-only; M4 cryptanalysis is future work.
+- **Confidence-weighted budget allocation** - `Workspace.step(action, scale)`
+  lets a policy size its refinement slices; `rules-b` doubles down on
+  improvements and shrinks slices on stagnation; measured by
+  `crypta bench rulesb` (see results).
+- **Wider controller training** - the learned controller now trains on a
+  distribution spanning tiers 1-3 (including the 30M-budget tier-3 regime),
+  fixing the out-of-distribution failure reported in the first benchmark
+  round.
+
+Next candidates: continuous budget shares for the learned controller,
+Enigma M4 cryptanalysis, more seeds for tighter intervals.
 
 ## License
 

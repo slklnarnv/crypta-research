@@ -63,9 +63,10 @@ JSON lines and stored in the model metadata.
 
 ```console
 crypta bench tier1        # 400k evals/run, minutes on 16 cores
-crypta bench tier2        # 8M evals/run, the long one: many hours
-crypta bench tier3        # 30M evals/run, few policies
-crypta bench screening    # raw-IoC vs post-PROBE rank study
+crypta bench tier2        # 720 runs, ~50 min on 16 cores
+crypta bench tier3        # 16 runs, ~11 min
+crypta bench rulesb       # rules vs rules-b (budget allocation), tier-2 grid
+crypta bench screening    # 72-instance rank study -> results/screening.json
 ```
 
 - Experiments and their grids are defined in `bench/runner.py: EXPERIMENTS`;

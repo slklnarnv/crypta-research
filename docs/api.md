@@ -80,8 +80,8 @@ Request
 }
 ```
 Policies: `random`, `brute`, `sa_full`, `ga_full` (unstructured baselines);
-`hc`, `sa`, `ga`, `hybrid` (fixed schedules); `rules`, `learned` (adaptive
-controllers). Only one race runs at a time; starting a new one cancels the
+`hc`, `sa`, `ga`, `hybrid` (fixed schedules); `rules`, `rules-b`, `learned`
+(adaptive controllers; `rules-b` adds confidence-weighted budget scaling). Only one race runs at a time; starting a new one cancels the
 previous race. Response `{"race_id": "r_91ce02"}`.
 
 ## `GET /api/race/{race_id}`

@@ -233,11 +233,18 @@ Details that matter:
   ties broken probed-first then by (probe-or-raw) score - so refining never
   starves breadth.
 
+**Budget allocation.** `Workspace.step(action, scale)` lets a policy size
+its refinement slices (0.5x / 1x / 2x budget). The `rules-b` policy wraps
+the rule controller with a confidence rule: double down (2x) when the
+last slice improved the incumbent by > 0.02 englishness or the incumbent
+reads >= 0.7; shrink (0.5x) after three non-improving slices. Benchmark
+experiment `rulesb` measures whether this beats fixed slices.
+
 **Recruiter version:** "Seven reusable search moves with explicit evaluation
 price tags; the interesting design choice is measuring every strategy in the
 same currency - full-message decryptions - so comparisons are fair."
 
-## 7. The three brains
+## 7. The brains (three controllers plus a budgeted variant)
 
 All three see the same 21-number state vector (`agent/features.py`: log
 length, tier one-hots, budget fraction, screen fraction, pool probed
@@ -265,6 +272,9 @@ measurement harness after actions complete; `agent/` code cannot touch it.
    repeat - 6 puzzle configs x 12 episodes x 3 iterations, 15 worker
    processes, ~16 minutes. At test time: argmin_a Q(s, a) over valid
    actions.
+
+4. **`rules-b`** (`agent/rules.py::RuleControllerBudgeted`): the rule
+   ladder plus confidence-weighted budget scaling (see Section 6).
 
 **Recruiter version:** "Three controllers choose among the same seven moves
 from the same observable state - a fixed recipe, an expert rule ladder, and
@@ -356,7 +366,7 @@ What the grids say - numbers mirror the README benchmark table:
 | ga | 8% | 60% | n/a | 217,680 |
 | hybrid | 14% | 62% | 50% | 200,768 |
 | rules | 22% | 62% | 25% | 81,062 |
-| learned | 18% | 61% | 0% | 97,581 |
+| learned | 17% | 57% | 0% | 97,580 |
 
 Honest interpretation, exactly as the data reads:
 
@@ -369,10 +379,12 @@ Honest interpretation, exactly as the data reads:
   solutions at a fraction of the cost - rules at 81k and learned at 98k
   median evaluations versus ~201k-218k for every fixed schedule
   (about 2.2-2.7x).
-- **Tier 3** (out of distribution for the learned policy, which trained on
-  tiers 1-2 only): fixed structured strategies still solve half; the learned
-  controller solves none. Reported, not hidden - it is the cost of a narrow
-  training distribution and the paper's listed future work.
+- **Tier 3**: fixed structured strategies solve half; the learned controller
+  solves none - and this survived a retraining round that added tier-3
+  episodes to its distribution (the first round trained on tiers 1-2
+  only). A measured negative result: naive distribution widening plus
+  fitted Monte-Carlo does not close the gap; it is the README roadmap's
+  top candidate (tier-weighted replay, per-tier value heads).
 
 All comparisons use common random numbers: every policy faces the exact same
 instances and per-run RNG seeds, so policy differences are not seed luck
@@ -422,10 +434,13 @@ Ten likely questions, with answers the results support:
    each is prior work. The contribution is the unified action space with an
    evaluation-budget metric, the PROBE stage with its measured rank repair,
    and the comparison of fixed versus adaptive controllers.
-4. **Why is the learned controller worse on tier 3?** It never saw tier-3
-   states in training (configs in `cli.CONTROLLER_CONFIGS` are tiers 1-2);
-   its Q-values are out of distribution. Fixed schedules have no training
-   distribution, so they degrade gracefully.
+4. **Why is the learned controller worse on tier 3?** Tier-3 states sit
+   outside the regime its cost-to-go estimates were fitted on - and the
+   naive fix (adding a tier-3 row to `cli.CONTROLLER_CONFIGS`, retraining)
+   did not help: tier-3 roll-outs are rare in the replay set and their
+   30M-scale cost-to-go targets swamp the fit. Tier-weighted replay or
+   per-tier value heads are the next things to try. Fixed schedules have
+   no training distribution, so they degrade gracefully.
 5. **Why not PPO or deep RL?** The environment is cheap and resettable, so
    fitted Monte-Carlo iteration on logged cost-to-go is simpler, stable and
    fully reproducible; the harness already accepts any `Policy`, so a
@@ -504,6 +519,11 @@ demo layer, pytest pinning correctness against an independent oracle."
    reflector implement there. A plugboard guess then costs three lookups per
    letter (`plug[table[i, plug[c]]]`) - which is why plugboard search can
    afford millions of evaluations.
+3b. `crypta/enigma/m4.py` + `crypta/enigma/m4_kernels.py` - the four-wheel
+   Kriegsmarine M4: stationary Greek wheels Beta/Gamma, double-notched
+   VI-VIII, thin reflectors; readable machine plus compiled kernels with a
+   48-int key layout, all cross-checked against py-enigma (the attack stack
+   remains Enigma I-only).
 4. `scoring/corpus.py` - Project Gutenberg download, boilerplate stripping,
    book-disjoint splits (`lm` 10 books, `train` 3, `val` 1, `test` 2 - the
    test set is deliberately military prose: The Art of War, Grant's

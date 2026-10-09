@@ -180,13 +180,58 @@ budget)):
 | 1 | 75  | 10 | 500,000 |
 | 1 | 150 | 10 | 300,000 |
 | 2 | 150 | 6  | 8,000,000 |
+| 2 | 150 | 10 | 8,000,000 |
 | 2 | 250 | 6  | 8,000,000 |
 | 2 | 250 | 10 | 8,000,000 |
 | 2 | 400 | 10 | 8,000,000 |
+| 3 | 400 | 6  | 30,000,000 |
+
+The distribution deliberately spans all three tiers. After the first
+benchmark round (tiers 1-2 only) the learned policy failed out of
+distribution on tier 3 (0/4); retraining with a tier-3 row improved the
+hard in-distribution cells (400 letters x 10 plugs: 58% -> 75%) but did
+not fix tier 3 (still 0/4) - a measured negative result: naive
+distribution widening plus fitted Monte-Carlo does not close the gap;
+the tier-3 regime likely needs tier-3-weighted replay or a different
+cost-to-go parameterisation (see the README roadmap).
 
 CLI defaults: `--episodes 12`, `--iterations 4`, `--epochs 60`, `--seed 0`.
 History (episodes, solved, transitions, loss per iteration) is saved inside
 `models/controller.pt` and surfaced by `GET /api/results`.
+
+## Enigma M4 (`crypta/enigma/m4.py`, `m4_kernels.py`)
+
+The simulator also implements the four-wheel Kriegsmarine M4: wheels VI-VIII
+(double-notched - they turn over at both M and Z) in the three moving slots,
+a stationary Greek wheel (Beta/Gamma) leftmost, and a thin reflector
+(B-Thin/Bruno or C-Thin/Caesar). The Greek wheel and the thin reflector
+never step; everything else follows the same stepping rules as Enigma I
+including double stepping. Keys use a 48-int layout (four wheels, rings,
+positions, thin reflector, plugboard). `M4Key.parse("Beta VI VII VIII",
+"AAAA", "AAAA")` builds one; `M4Machine` is the readable reference,
+`m4_kernels.decrypt_direct_m4` / `scrambler_table_m4` are the compiled
+kernels, and `tests/test_m4.py` cross-checks all of it against `py-enigma`
+on randomized keys (25 seeds). The attack stack (screening, PROBE,
+controllers) remains Enigma I-only; M4 cryptanalysis is future work.
+
+## Confidence-weighted budget allocation
+
+`Workspace.step(action, scale)` accepts a budget multiplier for refinement
+slices (HC/SA/GA/POLISH, and the polish half of RING): 0.5 halves the slice,
+2.0 doubles it. Policies may return `(action, scale)` instead of a bare
+action. `agent/rules.py::RuleControllerBudgeted` (policy name `rules-b`,
+benchmark experiment `rulesb`) uses observable confidence only:
+
+- x2.0 when the last refinement improved the incumbent by > 0.02
+  englishness, or the incumbent reads >= 0.7 English - double down on a hot
+  streak;
+- x0.5 after three non-improving refinements - shrink slices and spread the
+  budget across more candidates;
+- x1.0 otherwise.
+
+The learned controller still chooses among unscaled actions (extending its
+action space with continuous scales is future work); `rulesb` measures
+whether the allocation heuristic alone beats fixed slices.
 
 ## Neural quality estimator
 

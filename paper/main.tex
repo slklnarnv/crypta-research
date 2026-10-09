@@ -80,10 +80,10 @@ the Wilson intervals---while reaching its solutions at a median cost of
 \NLearnedEvals\ versus \NBestFixedEvals\ evaluations. Screening analysis
 shows the true start position ranks first after the probe re-rank on
 \NOraOne\% of instances (top-3: \NOraThree\%; top-5: \NOraFive\%), so the
-remaining gap is dominated by search, not scoring. The learned policy does
-not transfer beyond its training distribution: on tier 3 it solves
-\NLearnedSolTThree\% of instances against \NBestFixedSolTThree\% for the
-fixed schedules.
+remaining gap is dominated by search, not scoring. The transfer gap to
+tier 3 persists even when tier-3 episodes enter the training
+distribution: the learned policy still solves \NLearnedSolTThree\% of
+tier-3 instances against \NBestFixedSolTThree\% for the fixed schedules.
 \end{abstract}
 
 \section{Introduction}
@@ -486,11 +486,14 @@ candidates are statistically indistinguishable in success: the learned policy
 solves \NLearnedSol\% versus \NRuleSol\% (rules) and \NBestFixedSol\% for the
 fixed-schedule family (\NGainPct\% points), while reaching its solutions at
 \NLearnedEvals\ median evaluations versus \NBestFixedEvals\ for the fixed
-schedules---a $\NScreenSpeedup\times$ reduction at equal quality. The picture
-reverses out of distribution: on tier 3 the learned policy solves
-\NLearnedSolTThree\% against \NBestFixedSolTThree\% for the fixed schedules,
-which still solve half the instances
-(Fig.~\ref{fig:policy}).
+schedules---a $\NScreenSpeedup\times$ reduction at equal quality. A confidence-weighted budget allocator on the rule controller
+(``rules-b'') is cost-neutral in this grid: identical solve outcomes
+with marginally shifted evaluation counts. The transfer gap
+reverses nothing on tier 3: the learned policy solves
+\NLearnedSolTThree\% against \NBestFixedSolTThree\% for the fixed
+schedules, which still solve half the instances - a gap that
+survived a retraining round with tier-3 episodes in its training
+distribution (Fig.~\ref{fig:policy}).
 
 \begin{table}[t]
 \centering\small
