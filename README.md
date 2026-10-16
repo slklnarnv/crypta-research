@@ -277,7 +277,8 @@ tests/          simulator correctness vs reference and py-enigma
 | `crypta solve CIPHERTEXT` | recover the key | `--rotors --rings --positions` (known parts), `--reflector` ("B"), `--budget` (8000000), `--policy` ("rules") |
 | `crypta serve` | start the API (and dashboard if built) | `--host` (127.0.0.1), `--port` (8000) |
 
-## Roadmap
+<details>
+<summary><b>Roadmap</b> - delivered since the first release, and what is next</summary>
 
 Delivered since the first release:
 
@@ -310,6 +311,8 @@ against v1 at equal compute; a phase-aware ring field for tier 3 (rings
 unknown - the naive coarse ring field reads near-random). Smaller items:
 continuous budget shares for the learned controller, Enigma M4 cryptanalysis,
 more seeds for tighter intervals.
+
+</details>
 
 ## Acknowledgements
 
