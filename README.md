@@ -2,7 +2,77 @@
 
 A program that attempts to break Enigma messages without knowing the key,
 and a benchmark comparing how well different search strategies do it.
+"INTRO VARIANTS (temporary) - four drafts of the intro above.
+Keep one, paste it over the current intro, then delete the
+unwanted ones and this whole comment block.
+============================================================ ->
 
+ V0 - original (dense, technical) -----------------------------------------------------------
+Learning to select cryptanalytic search strategies for Enigma key recovery.
+CRYPTA breaks Enigma I ciphertexts by decomposing the problem — rotor settings
+screened by index of coincidence, plugboards refined by n-gram-guided local
+search — and treats the *orchestration* of those search operators as a
+sequential decision problem. Seven macro-actions (SCREEN, PROBE, HC, SA, GA,
+RING, POLISH) are available to every solver; a hand-written rule controller
+and a Q-function trained by fitted Monte-Carlo policy iteration decide which
+one runs next. Unstructured full-key baselines (random search, brute force,
+whole-key annealing and GA) share the same kernels, so the comparison isolates
+the value of the decomposition and the decisions.
+
+**Research question.** Does an adaptive controller that watches the search
+state recover Enigma keys with fewer decryption evaluations than fixed
+schedules and unstructured baselines, across three key-recovery tiers?
+---------------------------------------------------------------- -->
+
+!-- V1 - plain / ELI5 -----------------------------------------------------------
+A program that breaks Enigma-encrypted messages without knowing the key,
+and a benchmark comparing how well different search strategies do it.
+
+Enigma has far too many possible keys to try them all. But the search
+splits up nicely: a statistical filter first finds the likely rotor
+settings, then local search finds the plugboard wiring. CRYPTA implements
+that pipeline and lets three "brains" run it - a fixed schedule, a
+hand-written rule set, and a small neural network trained on millions of
+practice puzzles. The benchmark answers one question: does the learned
+brain find keys with less work than the hand-written approaches?
+---------------------------------------------------------------- -->
+!-- V2 - technical -----------------------------------------------------------
+A program that attempts to break Enigma messages without knowing the key,
+and a benchmark comparing how well different search strategies do it.
+
+The keyspace is about 10^23 settings - far beyond enumeration. CRYPTA is
+built on the standard ciphertext-only decomposition: an index-of-coincidence
+screen over all rotor positions of each wheel order, followed by plugboard
+recovery via n-gram-guided local search. Around that pipeline it defines a
+shared action space (SCREEN, PROBE, plugboard hill climbing / simulated
+annealing / genetic search, ring recovery, polish) and three controllers
+that allocate the shared evaluation budget across it: a fixed schedule, a
+hand-written rule controller, and a Q-function learned by fitted
+Monte-Carlo policy iteration on ~290 self-generated training episodes
+(~170k recorded decisions; training-split books only, benchmark on a
+disjoint test split).
+
+The benchmark then asks one question: does the learned controller recover
+keys at a lower evaluation cost than the fixed strategies - and does it
+generalize across three increasingly difficult key-recovery tiers?
+---------------------------------------------------------------- -->
+
+!-- V3 - middle register (current live intro) -----------------------------------------------------------
+A program that attempts to break Enigma messages without knowing the key,
+and a benchmark comparing how well different search strategies do it.
+
+A direct search over this keyspace is hopeless, so CRYPTA - like every
+modern Enigma attack - decomposes the problem: an index-of-coincidence
+screen first narrows down the rotor settings, then local search recovers
+the plugboard. On top of that pipeline CRYPTA defines a shared action
+space and runs three controllers on it - a fixed schedule, a hand-written
+rule set, and a neural network trained by fitted Monte-Carlo policy
+iteration (~290 self-generated training episodes, training-split books
+only; the benchmark uses a disjoint test split).
+
+The benchmark asks one question: does the learned controller recover keys
+at a lower evaluation cost than the fixed strategies - and does it
+transfer across three key-recovery tiers of increasing difficulty?"
 A direct search over this keyspace is hopeless, so CRYPTA - like every
 modern Enigma attack - decomposes the problem: an index-of-coincidence
 screen first narrows down the rotor settings, then local search recovers
@@ -250,78 +320,3 @@ Enigma M4 cryptanalysis, more seeds for tighter intervals.
 ## License
 
 MIT
-
-<!-- ============================================================
-INTRO VARIANTS (temporary) - four drafts of the intro above.
-Keep one, paste it over the current intro, then delete the
-unwanted ones and this whole comment block.
-============================================================ -->
-
-<!-- V0 - original (dense, technical) -----------------------------------------------------------
-Learning to select cryptanalytic search strategies for Enigma key recovery.
-CRYPTA breaks Enigma I ciphertexts by decomposing the problem — rotor settings
-screened by index of coincidence, plugboards refined by n-gram-guided local
-search — and treats the *orchestration* of those search operators as a
-sequential decision problem. Seven macro-actions (SCREEN, PROBE, HC, SA, GA,
-RING, POLISH) are available to every solver; a hand-written rule controller
-and a Q-function trained by fitted Monte-Carlo policy iteration decide which
-one runs next. Unstructured full-key baselines (random search, brute force,
-whole-key annealing and GA) share the same kernels, so the comparison isolates
-the value of the decomposition and the decisions.
-
-**Research question.** Does an adaptive controller that watches the search
-state recover Enigma keys with fewer decryption evaluations than fixed
-schedules and unstructured baselines, across three key-recovery tiers?
----------------------------------------------------------------- -->
-
-<!-- V1 - plain / ELI5 -----------------------------------------------------------
-A program that breaks Enigma-encrypted messages without knowing the key,
-and a benchmark comparing how well different search strategies do it.
-
-Enigma has far too many possible keys to try them all. But the search
-splits up nicely: a statistical filter first finds the likely rotor
-settings, then local search finds the plugboard wiring. CRYPTA implements
-that pipeline and lets three "brains" run it - a fixed schedule, a
-hand-written rule set, and a small neural network trained on millions of
-practice puzzles. The benchmark answers one question: does the learned
-brain find keys with less work than the hand-written approaches?
----------------------------------------------------------------- -->
-
-<!-- V2 - technical -----------------------------------------------------------
-A program that attempts to break Enigma messages without knowing the key,
-and a benchmark comparing how well different search strategies do it.
-
-The keyspace is about 10^23 settings - far beyond enumeration. CRYPTA is
-built on the standard ciphertext-only decomposition: an index-of-coincidence
-screen over all rotor positions of each wheel order, followed by plugboard
-recovery via n-gram-guided local search. Around that pipeline it defines a
-shared action space (SCREEN, PROBE, plugboard hill climbing / simulated
-annealing / genetic search, ring recovery, polish) and three controllers
-that allocate the shared evaluation budget across it: a fixed schedule, a
-hand-written rule controller, and a Q-function learned by fitted
-Monte-Carlo policy iteration on ~290 self-generated training episodes
-(~170k recorded decisions; training-split books only, benchmark on a
-disjoint test split).
-
-The benchmark then asks one question: does the learned controller recover
-keys at a lower evaluation cost than the fixed strategies - and does it
-generalize across three increasingly difficult key-recovery tiers?
----------------------------------------------------------------- -->
-
-<!-- V3 - middle register (current live intro) -----------------------------------------------------------
-A program that attempts to break Enigma messages without knowing the key,
-and a benchmark comparing how well different search strategies do it.
-
-A direct search over this keyspace is hopeless, so CRYPTA - like every
-modern Enigma attack - decomposes the problem: an index-of-coincidence
-screen first narrows down the rotor settings, then local search recovers
-the plugboard. On top of that pipeline CRYPTA defines a shared action
-space and runs three controllers on it - a fixed schedule, a hand-written
-rule set, and a neural network trained by fitted Monte-Carlo policy
-iteration (~290 self-generated training episodes, training-split books
-only; the benchmark uses a disjoint test split).
-
-The benchmark asks one question: does the learned controller recover keys
-at a lower evaluation cost than the fixed strategies - and does it
-transfer across three key-recovery tiers of increasing difficulty?
----------------------------------------------------------------- -->
