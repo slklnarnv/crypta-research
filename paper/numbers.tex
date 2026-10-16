@@ -75,4 +75,64 @@
 \newcommand{\NEstRhoEng}{0.83}
 
 % -------------------------------------------------------------- efficiency ---
-\newcommand{\NNumbaSpeedup}{150}
+\newcommand{\NNumbaSpeedup}{159}
+
+% ------------------------------------------------------ v2 field solver -----
+% tier 1f (plugboard only, p=10, budget 400k)
+\newcommand{\NBudgetOneF}{400,000}
+\newcommand{\NFieldOneRuns}{96}
+\newcommand{\NFieldOneSolvedStrict}{25}
+\newcommand{\NFieldOneSolvedEffective}{29}
+\newcommand{\NFieldOneOvershoot}{4}
+\newcommand{\NFieldOneRateStrict}{26.0}
+\newcommand{\NFieldOneRateEffective}{30.2}
+\newcommand{\NFieldOneMedEvals}{180,478}
+\newcommand{\NFieldOneMedRounds}{22.0}
+\newcommand{\NFieldOneMedMinutes}{0.0}
+\newcommand{\NFieldOneAccepted}{27}
+\newcommand{\NFieldOneExact}{26}
+\newcommand{\NFieldOneRoundZero}{1}
+\newcommand{\NFieldOneSelfStop}{30.2}
+\newcommand{\NFieldOneFalseAccept}{0}
+\newcommand{\NFieldOneThirty}{0.0}
+\newcommand{\NFieldOneFortyFive}{16.7}
+\newcommand{\NFieldOneSixty}{29.2}
+\newcommand{\NFieldOneNinety}{75.0}
+% tier 2f (rotors + rings known, budget 1.5e9)
+\newcommand{\NBudgetTwoF}{1,500,000,000}
+\newcommand{\NFieldTwoRuns}{72}
+\newcommand{\NFieldTwoSolvedStrict}{72}
+\newcommand{\NFieldTwoSolvedEffective}{72}
+\newcommand{\NFieldTwoOvershoot}{0}
+\newcommand{\NFieldTwoRateStrict}{100.0}
+\newcommand{\NFieldTwoRateEffective}{100.0}
+\newcommand{\NFieldTwoMedEvals}{169,100,956}
+\newcommand{\NFieldTwoMedRounds}{1.0}
+\newcommand{\NFieldTwoMedMinutes}{7.6}
+\newcommand{\NFieldTwoAccepted}{72}
+\newcommand{\NFieldTwoExact}{72}
+\newcommand{\NFieldTwoRoundZero}{68}
+\newcommand{\NFieldTwoSelfStop}{100.0}
+\newcommand{\NFieldTwoFalseAccept}{0}
+\newcommand{\NFieldTwoOneFifty}{100.0}
+\newcommand{\NFieldTwoTwoFifty}{100.0}
+\newcommand{\NFieldTwoFourHundred}{100.0}
+\newcommand{\NFieldTwoOneFiftySix}{100.0}
+\newcommand{\NFieldTwoOneFiftyTen}{100.0}
+\newcommand{\NFieldTwoTwoFiftySix}{100.0}
+\newcommand{\NFieldTwoTwoFiftyTen}{100.0}
+\newcommand{\NFieldTwoFourHundredSix}{100.0}
+\newcommand{\NFieldTwoFourHundredTen}{100.0}
+
+% compute-matched tier-1 head-to-head (field vs hc, same 400k budget)
+\newcommand{\NHcTOneSolved}{31}
+\newcommand{\NHcTOneRate}{32.3}
+\newcommand{\NHcTOneMedEvals}{211,386}
+\newcommand{\NUnionBoth}{19}
+\newcommand{\NUnionFieldOnly}{10}
+\newcommand{\NUnionHcOnly}{12}
+\newcommand{\NUnionRate}{42.7}
+
+% v1 tier-2 ten-plug contrast (best staged policy, for the v2 section)
+\newcommand{\NBestPTenSol}{41.7}
+\newcommand{\NBestPTenHard}{16.7}
