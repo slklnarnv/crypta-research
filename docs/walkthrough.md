@@ -303,7 +303,7 @@ crypta bench screening                      # 72-row rank study  -> results/scre
 crypta bench tier1                          # 960 runs, ~5 min   -> results/tier1.jsonl
 crypta bench tier2                          # 720 runs, ~50 min  -> results/tier2.jsonl
 crypta bench tier3                          # 16 runs, ~11 min   -> results/tier3.jsonl
-crypta figures                              # 10 figures + tables.tex + summary.json
+crypta figures                              # 18 figures + tables.tex + summary.json
                                             #   -> results/figures/
 python -m crypta.bench.numbers              # regenerates paper/numbers.tex
 cd paper && ..\tools\tectonic.exe main.tex  # ~11 s -> paper/main.pdf (6 pages)
@@ -320,15 +320,15 @@ every benchmark run regenerates byte-for-byte anywhere. Full details:
 `reproducing.md`.
 
 **Recruiter version:** "The entire study regenerates from two commands and a
-seed - language tables, trained models, 1,768 benchmark runs, figures and
+seed - language tables, trained models, 2,008 benchmark runs, figures and
 the paper - because every instance is a pure function of its seed."
 
 ## 9. Reading the results
 
-Artifacts: `results/tier{1,2,3}.jsonl` (one JSON per run: policy, cell,
-solved, solved-at evals, per-action counts, subsampled trajectory),
-`results/screening.json`, `results/scorer_eval.json`, and
-`results/figures/*.png` plus `tables.tex` and `summary.json`.
+Artifacts: `results/tier{1,2,3}.jsonl` and `results/tier{1,2}f.jsonl` (one
+JSON per run: policy, cell, solved, solved-at evals, per-action counts,
+subsampled trajectory), `results/screening.json`, `results/scorer_eval.json`,
+and `results/figures/*.png` plus `tables.tex` and `summary.json`.
 
 The dashboard (`crypta serve`, then http://127.0.0.1:8000) has three views.
 **Live race**: pick tier/length/plugs, tick policies, watch each solver's
@@ -345,6 +345,11 @@ How to read the plots:
   bars, computed in `bench/summary.py`).
 - `ecdf_*.png` - fraction of instances solved vs evaluations spent; curves
   that rise earlier are cheaper, curves that end higher are stronger.
+- `field_rounds.png` - whole-field rounds per tier-2f run before the stop
+  rule fired (a bar at 1 means the round-0 winner was accepted); and
+  `ecdf_tier2f.png` is the v2 star: a cliff at the round-0 price point
+  (~1.7e8 evaluations, where 68 of 72 runs already sit) rising to 1.0 a few
+  rounds later - the visual signature of round-0 acceptance.
 - `screening.png` - the PROBE story in one scatter: raw IoC rank (x) vs
   post-PROBE rank (y, log-log), points hugging the floor far below the
   y = x diagonal.
@@ -385,6 +390,14 @@ Honest interpretation, exactly as the data reads:
   only). A measured negative result: naive distribution widening plus
   fitted Monte-Carlo does not close the gap; it is the README roadmap's
   top candidate (tier-weighted replay, per-tier value heads).
+- **Tier 1f / 2f (the v2 field solver)**: on the tier-1 lattice under the
+  same 400k budget it is statistically indistinguishable from plain HC (29
+  vs 31 effective solves of 96; union 41, so the two solvers fail on mostly
+  different instances - and the field's median solve cost, 180k
+  evaluations, even undercuts HC's 211k). On the tier-2f grid it recovers
+  all 72 instances as *exact* keys, 68 in a single round, zero false
+  accepts: direct evidence that the screen, not the search operators, was
+  the ceiling at ten plugs.
 
 All comparisons use common random numbers: every policy faces the exact same
 instances and per-run RNG seeds, so policy differences are not seed luck
@@ -398,8 +411,8 @@ with a clearly reported failure mode out of distribution."
 ## 10. Paper and defence prep
 
 `paper/main.tex` contains no literal numbers: `python -m
-crypta.bench.numbers` writes `paper/numbers.tex` (50 macros) from the result
-artifacts, and Tectonic compiles the PDF. Macro provenance:
+crypta.bench.numbers` writes `paper/numbers.tex` (about a hundred macros)
+from the result artifacts, and Tectonic compiles the PDF. Macro provenance:
 
 | macro(s) | measured from |
 |---|---|
@@ -411,6 +424,8 @@ artifacts, and Tectonic compiles the PDF. Macro provenance:
 | NScreenSpeedup | pooled fixed-schedule median / learned median, tier 2 |
 | NEstMaeCnn, NEstRhoCnn, ... | `results/scorer_eval.json` |
 | NNumbaSpeedup | runtime micro-benchmark inside `numbers.py` |
+| NFieldOne* / NFieldTwo* | `results/tier1f.jsonl` / `tier2f.jsonl` via `_field_stats` (strict/effective split, per-length and per-cell rates, rounds, false accepts) |
+| NHcTOne*, NUnion* | compute-matched tier-1 head-to-head (`tier1.jsonl` vs `tier1f.jsonl`) |
 
 Related-work map (all in `paper/refs.bib`): Gillogly 1995 (the staged
 ciphertext-only attack - CRYPTA's template); Sullivan and Weierud (hill
@@ -422,7 +437,7 @@ CRYPTA keeps interpretable search and learns only allocation); SATzilla and
 the algorithm-selection literature (per-instance solver choice under a
 shared budget - the framing).
 
-Ten likely questions, with answers the results support:
+Likely questions, with answers the results support:
 
 1. **Why not train RL end-to-end to decrypt?** That is Greydanus' line of
    work; it replaces the search. CRYPTA learns allocation, where the
@@ -458,9 +473,22 @@ Ten likely questions, with answers the results support:
 9. **Is 60-65% success good?** At 10 plugs and 150-400 letters within an
    8M-evaluation budget, yes - and the ECDF plots show when each method gets
    there, not just whether.
-10. **What would you do next?** (README roadmap) Enigma M4 rotors and
-    reflectors; controllers that allocate continuous budget shares; training
-    the controller across the full tier range.
+10. **What would you do next?** Promote FIELD into the controller's action
+    space (8 actions, 22 features) and retrain; a phase-aware field for
+    tier-3 rings; field-aware confidence below 40 letters; Enigma M4 rotors
+    and reflectors. Section 14 expands the first three.
+11. **What was wrong with v1, in one sentence?** The screen is a pruning
+    step: at 10 plugs the true start position's empty-plugboard IoC is
+    invisible, so pruning deletes the answer before any plugboard-aware
+    scoring ever touches it - v2 removes pruning and keeps all 26^3
+    positions alive until the stop rule fires.
+12. **Is the field solver "better" than the controllers?** On the
+    compute-matched tier-1 lattice it is statistically tied with plain HC,
+    with complementary (not redundant) instance coverage and zero accepted
+    wrong keys; its real contribution is robustness where stage-and-prune
+    caps out, at a compute-intensive budget (1.5e9 evaluations). Calling it
+    better outright would be overclaiming - it is a measured trade: no
+    screen, no controller, bigger rounds.
 
 **Recruiter version:** "Every number in the paper is generated from the
 benchmark artifacts by a script, the related work is honestly positioned,
@@ -538,25 +566,30 @@ demo layer, pytest pinning correctness against an independent oracle."
 7. `search/ops.py` - every search kernel: the four-move plugboard
    neighbourhood (`_apply`), staged hill climbing, annealing, the plugboard
    GA, exhaustive rotor screening, ring search, brute-force enumeration,
-   and the unstructured full-key baselines.
+   and the unstructured full-key baselines. `search/deep.py` - the v2 field
+   hunt: `FieldHunt` (round-0 seeding, progressive kick rounds, confidence
+   rule, winner readout) and the compiled field kernels.
 8. `search/workspace.py` - the shared battlefield: the `Params` price list,
    the candidate pool and its priority rules, budget accounting, the
-   `step()` dispatch, oracle measurement, and the stall counter that only
-   counts refinement actions.
+   `step()` dispatch, oracle measurement, the stall counter that only
+   counts refinement actions, and the v2 `field_step()` (one field round
+   plus the calibrate-refine-accept stop protocol).
 9. `search/strategies.py` - policies over that workspace: `Baseline`
    (unstructured, slice by slice), `ScheduledPolicy` (the fixed recipes),
-   and the `run()` driver with common-random-number seeds.
+   `FieldPolicy` (the v2 field solver), and the `run()` driver with
+   common-random-number seeds and the FIELD dispatch.
 10. `agent/features.py` -> `agent/rules.py` -> `agent/learned.py` - the 21
     observable features; the heuristic ladder; the Q-network with
     cost-to-go targets, the epsilon-mixed roll-out/fit loop and persistence.
     `agent/learned.py::train` parallelises roll-outs through
     `parallel.process_pool`.
 11. `bench/instances.py` - instances as pure functions of seed (Section 8);
-    `bench/runner.py` - the experiment grid, a resume-safe parallel runner,
-    and the screening study; `bench/summary.py` - Wilson intervals,
-    per-cell success and median tables, ECDFs; `bench/figures.py` and
-    `bench/numbers.py` - plots, LaTeX tables, and the paper's macro
-    generator.
+    `bench/runner.py` - the experiment grid (including the v2 `tier1f`/
+    `tier2f` field experiments), a resume-safe parallel runner, and the
+    screening study; `bench/summary.py` - Wilson intervals, per-cell success
+    and median tables, ECDFs; `bench/figures.py` and `bench/numbers.py` -
+    plots (including the field figures), LaTeX tables, and the paper's macro
+    generator; `bench/diagnose.py` - phase/screening diagnostic studies.
 12. `api/main.py` + `docs/api.md` + `frontend/` - the contract-first server
     (encrypt with per-letter signal trace, challenges with held-back
     answers, thread-per-policy races streaming snapshots, results summary)
@@ -568,15 +601,118 @@ demo layer, pytest pinning correctness against an independent oracle."
     method means every worker needs importable entry points, and this
     shell needs absolute `.venv/Scripts/python.exe` paths.
 
-**Recruiter version:** "Thirteen small modules with one job each: a verified
-machine, compiled search kernels, a language model, three controllers, a
-reproducible harness, and a contract-first demo layer - I can explain any
-file in five minutes."
+**Recruiter version:** "Small modules with one job each: a verified machine,
+compiled search kernels, a language model, a whole-field solver, three
+controllers, a reproducible harness, and a contract-first demo layer - I can
+explain any file in five minutes."
 
-## 13. Where to go next
+## 13. The v2 rebuild: killing the screen
 
-Start the server and race `rules` against `learned` on a tier-2 challenge -
-watching the two controllers make different decisions on the same ciphertext
-is the fastest way to internalise the whole project. Then read
-`docs/method.md` for cryptanalysis depth, and `docs/reproducing.md` to
-regenerate every number from scratch.
+Everything up to here is v1: screen, probe, refine, and three controllers
+choosing among seven actions. The v1 benchmark is respectable (tier-2
+six-plug recovery in the 40-60% range for the structured solvers; section 9),
+but its failures all trace to one root: **the screen**. Section 4 already
+told you why - at 10 plugs the true start position's empty-plugboard IoC rank
+sinks into the thousands, because the plugboard flattens letter frequencies.
+The screen is a *pruning* step, so at 10 plugs it throws the answer away
+before any plugboard-aware scoring ever touches it. PROBE and the controllers
+then fight an information loss that already happened.
+
+v2 removes the pruning step entirely. The solver is a **field hunt**
+(`search/deep.py::FieldHunt`): every one of the 26^3 start positions is given
+a real plugboard climb, and the whole field is improved in *progressive
+rounds* until a calibrated rule says "the winner is a key".
+
+**Round 0: seed the whole field.** Each position gets a pool of 8 plugboards,
+each produced by a staged hill climb that re-scores with progressively sharper
+statistics - IoC (flushes in the fast-rotating letters), then bigram, then
+trigram (400 evaluations each, all starting from the empty plugboard). Cost:
+about 169 million evaluations *regardless of message length* - the price you
+pay for never looking at a position through a distorting statistic.
+
+**Kick rounds: improve everyone.** A round keeps the top 4 states of every
+position and spawns 2 children of each: disconnect one random plugboard
+cable, re-climb (200 IoC / 300 bigram / 400 trigram evaluations). About 127
+million evaluations at 250 letters. Nothing is ever deleted across positions
+- there is no pool cap, no top-k pruning, no threshold. The field is the
+pool.
+
+**The hard part: stopping without the key.** Benchmarks stop when the oracle
+sees the exact key, but a real cryptanalyst has no oracle. The hunt ends via
+`FieldHunt.confidence()`: the best candidate must clear an Englishness bar
+calibrated per message length (0.55 at 250+ letters down to 0.92 at 40-49;
+below 40 letters there is no signal and the rule never fires) *and* sit at
+least 3 standard deviations above the mean of the top-64 candidate scores
+(the wrong-candidate plateau). A plateau artefact can still fake this, so
+before accepting, the rule runs a bounded **refine at the winner** (local
+kick rounds plus fresh plugboard restarts, 8 iterations, patience 3) and
+re-reads confidence; the hunt accepts only if the rule fires again. That
+rescue was added because the calibration study showed a near-solve mode at
+~0.8 accuracy that one more kick round fixes.
+
+There is also an optional **neural gate**: require the char-CNN accuracy
+estimate of the winner to clear a threshold before accepting. It is
+**disabled by default** - on the calibration grid it false-rejected a true
+solve whose window both the CNN and the trigram score underrate (true
+accuracy 1.0, prediction 0.78 against a 0.85 bar) and never rescued the
+plateau case the refine could not. Honest negative result #2, kept as a knob.
+
+**Near-misses and the tail (a CLI receipt).** A solve is counted at
+character accuracy >= 0.9 - the benchmark's published threshold (Threats to
+Validity in the paper; partial winners such as an extra plug cable sit at
+~0.95 and still count). In the wild you want the exact key, and that is what
+the tail is for. On the 84-letter README example,
+`crypta solve --policy field --budget 400000` first accepted a 5-cable
+winner (englishness 0.9652, four letters wrong) because the round consumed
+the entire budget before any tail could run - the accepted step is one
+indivisible round. The CLI now always spends one bounded tail slice after
+acceptance (`solve.py`), and the same command returns the exact 4-cable key
+(englishness 1.0113) for +320k evaluations - 0.19% of the round it just
+paid for.
+
+**What v2 needs, and its open problem.** The field hunt requires rotors and
+rings to be known (tiers 1-2); at tier 1 positions are known too, and the
+field collapses to a single row - the same machinery becomes an 8-start
+progressive climb for 10^4-10^5 evaluations. At tier 3 the rings are unknown:
+the definition of the ring settings *is* the turnover (phase) seams, and the
+challenge there is a search over phase layouts, not over a position grid. The
+first reconnaissance (naive coarse ring-field) measured every top candidate
+reading near-random IoC - the same blindness, one level up - so tier-3 is
+documented as an open problem (see `docs/method.md`; the concrete
+continuation is item (1) of section 14).
+
+**Why you can trust the numbers.** Every climb of position j is seeded from
+its global index (`seed_base + j`), so a round's result is byte-identical no
+matter how the field was batched or how many workers ran it - verified
+across processes, and pinned by tests (`tests/test_search.py` pins the field
+math, the confidence rule and the reproducibility). One FIELD round cannot be
+cut in half by the budget, so the v2 experiments use round-sized budgets
+(400k tier 1; 1.5e9 tier 2) and a run may overshoot its nominal budget by at
+most one round. Results: `crypta bench tier1f` / `tier2f`, figures
+`field_rounds.png` (how many rounds runs needed), `ecdf_tier2f.png` (fraction
+solved vs evaluations), tables in `results/figures/tables.tex`.
+
+**Recruiter version:** "The v1 pipeline's weakness was a pruning step that
+discards the answer at high plug counts - I measured exactly why, removed the
+prune, and rebuilt the solver around a whole-field progressive improvement
+with a calibrated, self-stopping confidence rule; the reproducibility story
+changed from 'same seed' to 'same seed and identical under any batching'."
+
+## 14. Where to go next
+
+Start the server and race `rules` against `learned` (and `field`) on a
+tier-2 challenge - watching the controllers make different decisions on the
+same ciphertext is the fastest way to internalise the project; watching the
+field solver burn 169M evaluations in its first step explains the v2 cost
+model viscerally. Then read `docs/method.md` for cryptanalysis depth, and
+`docs/reproducing.md` to regenerate every number from scratch.
+
+The obvious research continuation, in order: (1) a phase-aware field for
+tier-3 (rings unknown) - the reconnaissance says the naive ring-field is
+blind, so it needs a two-level object: ring layouts seed phase-layout
+candidates, and kicks repair turnover seams; (2) promote FIELD into the
+learned controller's action space (8 actions, 22 features) and retrain -
+deliberately staged after the fixed-policy v2 evidence, since a 169M-eval
+action interacts with every budget in the v1 training grid; (3) field-aware
+confidence on shorter messages (the <40-letter regime is information-starved
+with 10 plugs and currently unsolvable without additional cribs).

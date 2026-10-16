@@ -21,7 +21,7 @@ from ..bench.runner import RESULTS_DIR
 from ..enigma import EnigmaKey, to_text
 from ..enigma.machine import EnigmaMachine
 from ..enigma.wiring import ALPHABET, to_ints
-from ..search.workspace import ACTIONS, Problem, Workspace
+from ..search.workspace import ACTIONS, FIELD, Problem, Workspace
 
 ROOT = RESULTS_DIR.parent
 FRONTEND_DIST = ROOT / "frontend" / "dist"
@@ -33,7 +33,7 @@ _lock = threading.Lock()
 _challenges: dict[str, dict] = {}
 _races: dict[str, "Race"] = {}
 _current_race: str | None = None
-KNOWN_POLICIES = ("random", "brute", "sa_full", "ga_full", "hc", "sa", "ga", "hybrid", "rules", "rules-b", "learned")
+KNOWN_POLICIES = ("random", "brute", "sa_full", "ga_full", "hc", "sa", "ga", "hybrid", "rules", "rules-b", "learned", "field")
 
 
 # --------------------------------------------------------------------------
@@ -177,6 +177,9 @@ class RunState:
         self.plaintext: str | None = None
         self.correct: str | None = None
         self.trajectory: list[list] = []
+        self.field_rounds = 0
+        self.field_done = False
+        self.field_conf: dict | None = None
 
     def view(self) -> dict:
         return {
@@ -194,6 +197,9 @@ class RunState:
             "plaintext": self.plaintext,
             "correct": self.correct,
             "trajectory": self.trajectory,
+            "field_rounds": self.field_rounds,
+            "field_done": self.field_done,
+            "field_conf": self.field_conf,
         }
 
 
@@ -245,7 +251,9 @@ class Race:
                     ws.baseline_slice(pol.method)
                 else:
                     out = pol.act(ws)
-                    if isinstance(out, tuple):
+                    if out == FIELD:  # extension action: one whole-field round
+                        ws.field_step()
+                    elif isinstance(out, tuple):
                         ws.step(out[0], float(out[1]))
                     else:
                         ws.step(out)
@@ -254,6 +262,16 @@ class Race:
                 st.seconds = time.perf_counter() - t0
                 st.last_action = rec.action
                 st.actions = {a: int(c) for a, c in zip(ACTIONS, ws.action_counts)}
+                st.actions["FIELD"] = int(ws.field_rounds)
+                st.field_rounds = int(ws.field_rounds)
+                st.field_done = bool(ws.field_done)
+                if ws.field_conf is not None:
+                    gz = float(ws.field_conf["gap_z"])
+                    st.field_conf = {
+                        "englishness": round(float(ws.field_conf["englishness"]), 3),
+                        "gap_z": round(gz, 2) if np.isfinite(gz) else 99.99,
+                        "confident": bool(ws.field_conf["confident"]),
+                    }
                 st.englishness = rec.englishness
                 st.accuracy = None if np.isnan(rec.accuracy) else float(rec.accuracy)
                 st.solved_at = ws.solved_at

@@ -99,8 +99,8 @@ Poll every ~500 ms.
       "status": "running",                // "queued" | "running" | "solved" | "exhausted" | "cancelled" | "error"
       "evals": 1240005,
       "seconds": 3.42,
-      "last_action": "HC",                // SCREEN PROBE HC SA GA RING POLISH, or baseline name
-      "actions": {"SCREEN": 1, "PROBE": 12, "HC": 3, "SA": 0, "GA": 0, "RING": 0, "POLISH": 0},
+      "last_action": "HC",                // SCREEN PROBE HC SA GA RING POLISH FIELD, or baseline name
+      "actions": {"SCREEN": 1, "PROBE": 12, "HC": 3, "SA": 0, "GA": 0, "RING": 0, "POLISH": 0, "FIELD": 0},
       "englishness": 0.93,                // trigram score normalised: ~0 random text, ~1 English
       "confidence": 0.97,                 // neural estimate of character accuracy, null if no scorer
       "accuracy": 1.0,                    // true character accuracy, null without a known answer
@@ -108,8 +108,11 @@ Poll every ~500 ms.
       "key": Key,                         // best key so far
       "plaintext": "…",                   // decryption under best key
       "correct": "1111011111…",           // per-letter correctness vs truth, null without answer
-      "trajectory": [[0, 0.0, null], [17576, 0.0, null], [1240005, 0.93, 1.0]]
+      "trajectory": [[0, 0.0, null], [17576, 0.0, null], [1240005, 0.93, 1.0]],
       // [evals, englishness, accuracy|null], one point per action (capped at 400, evenly thinned)
+      "field_rounds": 0,                  // FIELD rounds completed (v2 field solver only)
+      "field_done": false,                // true once the field confidence rule accepted
+      "field_conf": null                  // last field confidence readout, null until it fires
     }
   }
 }

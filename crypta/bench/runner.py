@@ -45,6 +45,11 @@ EXPERIMENTS: dict[str, Experiment] = {
     "tier3": Experiment((3,), (400,), (6,), 30_000_000, 4, ("hc", "hybrid", "rules", "learned")),
     # does confidence-weighted budget allocation beat fixed slices? (tier-2 grid)
     "rulesb": Experiment((2,), (150, 250, 400), (6, 10), 8_000_000, 12, ("rules", "rules-b")),
+    # v2 field solver (whole-field progressive rounds, no pruning). One FIELD
+    # round costs ~100-270M trials, so these are compute-intensive-mode budgets
+    # (a step may overshoot the nominal budget by up to one round).
+    "tier1f": Experiment((1,), (30, 45, 60, 90), (10,), 400_000, 24, ("field",)),
+    "tier2f": Experiment((2,), (150, 250, 400), (6, 10), 1_500_000_000, 12, ("field",)),
 }
 
 
@@ -106,6 +111,16 @@ def run_job(job: Job) -> dict:
     t0 = time.perf_counter()
     run(make_policy(job.policy), ws)
     solved = ws.solved_at is not None and ws.solved_at <= job.budget
+    actions = {a: int(c) for a, c in zip(ACTIONS, ws.action_counts)}
+    actions["FIELD"] = int(ws.field_rounds)
+    field_conf = None
+    if ws.field_conf is not None:
+        gz = float(ws.field_conf["gap_z"])
+        field_conf = {
+            "englishness": round(float(ws.field_conf["englishness"]), 4),
+            "gap_z": round(gz, 2) if np.isfinite(gz) else None,
+            "confident": bool(ws.field_conf["confident"]),
+        }
     return {
         **asdict(job),
         "id": job.id,
@@ -116,8 +131,10 @@ def run_job(job: Job) -> dict:
         "seconds": round(time.perf_counter() - t0, 3),
         "accuracy": None if np.isnan(ws.best_accuracy) else round(float(ws.best_accuracy), 4),
         "englishness": round(float(ws.best_eng), 4),
-        "actions": {a: int(c) for a, c in zip(ACTIONS, ws.action_counts)},
+        "actions": actions,
         "trajectory": _subsample(ws.history),
+        "field_done": bool(ws.field_done),
+        "field_conf": field_conf,
     }
 
 

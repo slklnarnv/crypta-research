@@ -10,6 +10,11 @@ families exist:
   classic decomposition: screen rotor settings by IoC, probe the survivors,
   then refine plugboards. The schedule is hard-coded and blind to search state.
 
+The v2 ``field`` policy replaces screening with the progressive whole-field
+hunt (:meth:`Workspace.field_step`): rounds never prune rotor candidates, and
+the calibrated confidence rule decides when the plugboard climb series has
+found the key. After the field settles it polishes the incumbent.
+
 Adaptive controllers (rule-based and learned) live in :mod:`crypta.agent` and
 choose among the *same* actions, so any difference in outcome comes from the
 decisions, not from better operators.
@@ -19,7 +24,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .workspace import GA, HC, POLISH, PROBE, RING, SA, SCREEN, StepRecord, Workspace
+from .workspace import (
+    FIELD,
+    GA,
+    HC,
+    POLISH,
+    PROBE,
+    RING,
+    SA,
+    SCREEN,
+    StepRecord,
+    Workspace,
+)
 
 
 class Policy:
@@ -92,6 +108,34 @@ class ScheduledPolicy(Policy):
         return POLISH if mask[POLISH] else self._refine()
 
 
+class FieldPolicy(Policy):
+    """v2 solver: FIELD rounds until acceptance, then ring/polish the winner.
+
+    The field hunt replaces screening entirely: every round covers the whole
+    position field and the calibrated rule (Englishness + plateau gap + neural
+    accuracy gate) stops the hunt. Budgets must be sized so a round cannot be
+    cut in half (see :data:`crypta.search.workspace.FIELD`).
+    """
+
+    name = "field"
+    tail_scale = 32.0  # after the field settles, spend the rest in large polish slices
+
+    def reset(self, ws: Workspace) -> None:
+        pass
+
+    def act(self, ws: Workspace) -> int | tuple[int, float]:
+        if ws.field_available():
+            return FIELD
+        mask = ws.valid_actions()
+        if mask[RING]:
+            return RING
+        if mask[POLISH]:
+            return (POLISH, self.tail_scale)
+        if mask[HC]:
+            return HC
+        raise RuntimeError("field policy: no valid action left")
+
+
 def fixed_policies() -> dict[str, Policy | Baseline]:
     return {
         "random": Baseline("random"),
@@ -102,6 +146,7 @@ def fixed_policies() -> dict[str, Policy | Baseline]:
         "sa": ScheduledPolicy("sa", (SA,)),
         "ga": ScheduledPolicy("ga", (GA,)),
         "hybrid": ScheduledPolicy("hybrid", (HC, SA, HC, GA)),
+        "field": FieldPolicy(),
     }
 
 
@@ -118,7 +163,9 @@ def run(policy: Policy | Baseline, ws: Workspace, stop_when_solved: bool = True)
     policy.reset(ws)
     while not ws.exhausted and not ws.baseline_done and not (stop_when_solved and ws.solved):
         out = policy.act(ws)
-        if isinstance(out, tuple):  # (action, budget scale) - confidence-weighted
+        if out == FIELD:  # extension action: one whole-field round
+            ws.field_step()
+        elif isinstance(out, tuple):  # (action, budget scale) - confidence-weighted
             ws.step(out[0], float(out[1]))
         else:
             ws.step(out)

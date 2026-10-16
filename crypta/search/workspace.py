@@ -21,6 +21,15 @@ POLISH      low-temperature annealing + hill climbing continuing from the
             incumbent's plugboard
 ==========  ==============================================================
 
+``FIELD`` (:data:`FIELD`, executed by :meth:`Workspace.field_step`) is a v2
+*extension action*: one progressive round of the whole-position-field hunt
+(:class:`crypta.search.deep.FieldHunt`). It is deliberately kept outside the
+7-entry controller action space so the v1 controllers and their checkpoints
+stay valid; the ``field`` strategy and the tier-1/tier-2 field experiments
+drive it. One round costs ~10k trials at 90 letters but ~130-170M at 250-400,
+so it is a *compute-intensive mode*: the run budget must be sized for whole
+rounds, never a fraction of one (a FIELD step may overshoot the budget).
+
 The workspace never sees the plaintext. An optional *oracle* (character
 accuracy against the true plaintext) is evaluated after every action purely
 for measurement: it lets benchmarks record the evaluation count at which the
@@ -39,14 +48,32 @@ from ..enigma.kernels import decrypt_direct, scrambler_table
 from ..enigma.machine import I_PLUG, I_POS, I_REFL, I_RING, I_ROT, KEY_LEN, EnigmaKey
 from ..scoring.ngram import BI, IOC, TRI, NgramModel, default_model, score_ints
 from . import ops
+from .deep import FieldConfig, FieldHunt, key_from_parts, positions_grid
 
 SCREEN, PROBE, HC, SA, GA, RING, POLISH = range(7)
 ACTIONS = ("SCREEN", "PROBE", "HC", "SA", "GA", "RING", "POLISH")
 N_ACTIONS = len(ACTIONS)
 
+FIELD = 7  # extension action (field round); NOT part of the controller action space
+
 ALL_ORDERS = [(a, b, c) for a in range(5) for b in range(5) for c in range(5) if len({a, b, c}) == 3]
 
 SOLVED_ACCURACY = 0.9  # oracle threshold for "message recovered"
+
+_GATE = None  # (net, predict_accuracy) or (None, None); loaded once per process
+
+
+def _load_gate():
+    """Neural accuracy gate, or ``(None, None)`` when the scorer is not trained yet."""
+    global _GATE
+    if _GATE is None:
+        try:
+            from ..scoring.neural import load, predict_accuracy
+
+            _GATE = (load(), predict_accuracy)
+        except FileNotFoundError:
+            _GATE = (None, None)
+    return _GATE
 
 
 @dataclass
@@ -88,6 +115,18 @@ class Params:
     polish_t0: float = 1.5
     polish_t1: float = 0.1
     full_slice: int = 25_000  # slice length of the unstructured baselines
+    # FIELD extension action (whole-field progressive rounds, v2)
+    field_batch: int = 512
+    field_workers: int = 1  # inner pool; benchmarks parallelise at the run level
+    field_max_rounds: int = 64
+    field_refine_iters: int = 8
+    field_refine_patience: int = 3
+    # Optional third-opinion gate on accepted winners. Off by default: dbg20
+    # measured a true solve (exact decryption) rated pred=0.783 on an unusual
+    # plaintext window where englishness also read low (0.691) - the gate
+    # falsely rejects exactly the hard tail, while the refine-at-winner rescue
+    # already handles the one measured false-positive mode.
+    field_accept_pred: float | None = None
 
 
 @dataclass
@@ -149,6 +188,13 @@ class Workspace:
         self.last_gain = 0.0
         self.history: list[StepRecord] = []
         self.action_counts = np.zeros(N_ACTIONS, dtype=np.int64)
+
+        # field hunt state (FIELD extension action)
+        self.field: FieldHunt | None = None
+        self.field_rounds = 0
+        self.field_refines = 0
+        self.field_done = False  # confident winner accepted
+        self.field_conf: dict | None = None  # last confidence readout
 
         # rotor-screening state
         self.pool: list[Candidate] = []
@@ -235,6 +281,18 @@ class Workspace:
         mask[RING] = has_inc and self.problem.rings is None and not self.ring_tuned
         mask[POLISH] = has_inc
         return mask
+
+    def field_available(self) -> bool:
+        """FIELD validity: rotors+rings known (tiers 1-2), not accepted, rounds left.
+
+        The field hunt enumerates start positions (and climbs plugboards), so
+        it needs the rotor order and rings. Tier 3 (reflector only) would need
+        a rotor-order x ring grid outer loop; that is future work.
+        """
+        if self.problem.rotors is None or self.problem.rings is None or self.field_done:
+            return False
+        rounds = self.field.rounds if self.field is not None else 0
+        return rounds < self.params.field_max_rounds
 
     def _offer(self, key: np.ndarray, score: float) -> None:
         if score > self.best_score + 1e-9:
@@ -391,6 +449,139 @@ class Workspace:
         key, s, e = self._polish_key(self.best_key, max(int(self.params.polish_evals * scale), 100))
         self._offer(key, s)
         return e
+
+    # ------------------------------------------------------------------
+    # FIELD extension action: whole-field progressive rounds (v2)
+    # ------------------------------------------------------------------
+    def field_step(self) -> StepRecord:
+        """One FIELD round plus the calibrated stop protocol.
+
+        A round is either the round-0 pool seeding or one kick round over the
+        whole position field. Whenever the field's confidence rule fires, a
+        bounded *refine at the winner* runs first (local kick rounds + fresh
+        restarts) - the rescue for the near-solve false-positive mode measured
+        in ``dbg17`` (a winner at 0.79 accuracy that one more kick round
+        fixes). The step is *accepted* (``field_done``) when the rule still
+        fires afterwards and, if enabled, the neural accuracy gate rates the
+        winner above ``field_accept_pred``; otherwise the hunt continues on
+        the next call.
+        """
+        if not self.field_available():
+            raise ValueError("FIELD not available in this state")
+        t0 = time.perf_counter()
+        prev = self.best_score
+        used = self._field_round()
+        self.evals += int(used)
+        self.seconds += time.perf_counter() - t0
+        if self.best_score <= prev:
+            self.since_improve += 1
+        self.last_action = FIELD
+        if self.oracle is not None and np.isfinite(self.best_score):
+            self.best_accuracy = float(self.oracle(self.decrypt_best()))
+            if self.solved_at is None and self.best_accuracy >= SOLVED_ACCURACY:
+                self.solved_at = self.evals
+        rec = StepRecord("FIELD", self.evals, self.seconds, float(self.best_score),
+                         self.best_eng, self.best_accuracy)
+        self.history.append(rec)
+        return rec
+
+    def _field_round(self) -> int:
+        P = self.params
+        if self.field is None:
+            if self.problem.positions is not None:  # tier 1: the field is one row
+                positions = np.asarray([self.problem.positions], dtype=np.int64)
+            else:
+                positions = positions_grid()
+            self.field = FieldHunt(
+                np.asarray(self.problem.rotors, dtype=np.int64),
+                np.asarray(self.problem.rings, dtype=np.int64),
+                self.problem.reflector, self.ct, positions,
+                model=self.model, max_pairs=self.problem.max_pairs,
+                config=FieldConfig.for_message(self.n),
+                seed=int(self.rng.integers(1, 2 ** 31 - 1)), batch=P.field_batch)
+            spent = self.field.round0(workers=P.field_workers)
+            self.field_rounds = 1
+        else:
+            spent = self.field.kick(workers=P.field_workers)
+            self.field_rounds += 1
+        info = self.field.confidence()
+        if info["confident"]:
+            spent += self._field_refine()
+            info = self.field.confidence()
+            self.field_conf = info
+            if info["confident"] and self._field_gate_ok():
+                self.field_done = True
+        key, win = self.field.winner()
+        self._offer(key, float(win["score"]))
+        return spent
+
+    def _field_refine(self) -> int:
+        """Bounded local rescue at the confident winner's position."""
+        fh, P = self.field, self.params
+        j = fh.confidence()["index"]
+        seed = (int(fh.seed) * 1103515245 + 12345 * (fh.rounds + 7) + j) % (2 ** 31 - 1)
+        sub = FieldHunt(fh.rotors, fh.rings, fh.refl, fh.ct, fh.positions[j:j + 1].copy(),
+                        model=fh.model, max_pairs=fh.max_pairs, config=fh.cfg,
+                        seed=seed, batch=1)
+        sub.plugs[:] = fh.plugs[j:j + 1]
+        sub.scores[:] = fh.scores[j:j + 1]
+        sub.rounds = fh.rounds
+        spent = 0
+        best = float(sub.scores[0].max())
+        stall = 0
+        for it in range(P.field_refine_iters):
+            spent += sub.kick(workers=1)
+            if it % 2 == 1:
+                spent += self._field_restarts(sub)
+            cur = float(sub.scores[0].max())
+            if cur > best + 1e-9:
+                best, stall = cur, 0
+            else:
+                stall += 1
+                if stall >= P.field_refine_patience:
+                    break
+        if float(sub.scores[0].max()) > float(fh.scores[j].max()) + 1e-9:
+            fh.plugs[j] = sub.plugs[0]
+            fh.scores[j] = sub.scores[0]
+        self.field_refines += 1
+        return spent
+
+    def _field_restarts(self, sub: FieldHunt) -> int:
+        """Fresh staged climbs at the refined row: half empty, half random plugboards."""
+        key = key_from_parts(sub.rotors, sub.rings, sub.positions[0], sub.refl)
+        table = np.empty((self.n, 26), dtype=np.int64)
+        scrambler_table(key, self.n, table)
+        buf = np.empty(self.n, dtype=np.int64)
+        mp = self.problem.max_pairs
+        spent = 0
+        for r in range(4):
+            ops.seed((int(sub.seed) + 7919 * (sub.rounds + 1) + r) % (2 ** 31 - 1))
+            plug = np.arange(26, dtype=np.int64)
+            if r % 2 == 1:
+                ops.random_plug(plug, mp)
+            for kind, budget in sub.cfg.fresh:
+                _, e = ops.hc_plug(table, self.ct, plug, kind, self.tabs, mp, budget)
+                spent += e
+            spent += 1
+            s = float(ops._eval_plug(table, plug, self.ct, buf, TRI, self.tabs))
+            w = int(np.argmin(sub.scores[0]))
+            if s > sub.scores[0, w]:
+                sub.scores[0, w] = s
+                sub.plugs[0, w] = plug
+        return spent
+
+    def _field_gate_ok(self) -> bool:
+        """Neural accuracy gate on a confident winner (disabled when unavailable)."""
+        thr = self.params.field_accept_pred
+        if thr is None:
+            return True
+        net, predict = _load_gate()
+        if net is None:
+            return True
+        key, _ = self.field.winner()
+        dec = np.empty_like(self.ct)
+        decrypt_direct(key, self.ct, dec)
+        return bool(predict(net, dec) >= thr)
 
     # ------------------------------------------------------------------
     # unstructured full-key baselines (not part of the controller action set)

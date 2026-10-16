@@ -29,9 +29,12 @@ const POLICY_GROUPS: Array<{ group: string; items: Policy[] }> = [
   { group: "baselines", items: ["random", "brute", "sa_full", "ga_full"] },
   { group: "fixed schedules", items: ["hc", "sa", "ga", "hybrid"] },
   { group: "controllers", items: ["rules", "learned"] },
+  // v2: one FIELD round covers the entire rotor-position field (~169M trials
+  // at tier 2), so expect minutes-to-first-step in tier-2 races.
+  { group: "v2 solver", items: ["field"] },
 ];
 
-const ACTION_ORDER = ["SCREEN", "PROBE", "HC", "SA", "GA", "RING", "POLISH"];
+const ACTION_ORDER = ["SCREEN", "PROBE", "HC", "SA", "GA", "RING", "POLISH", "FIELD"];
 
 const RUN_TONE: Record<string, string> = {
   solved: "border-phosphor/40 bg-phosphor/10 text-phosphor",
@@ -525,6 +528,20 @@ function PolicyCard({ policy, run, color }: { policy: string; run: RaceRun; colo
             tone={run.accuracy != null && run.accuracy >= 0.9 ? "ok" : "ink"}
           />
           <Stat label="solved at" value={run.solved_at != null ? fmtInt(run.solved_at) : "—"} tone="ok" />
+          {run.field_rounds != null && run.field_rounds > 0 && (
+            <Stat
+              label="field rounds"
+              value={fmtInt(run.field_rounds)}
+              tone={run.field_done ? "ok" : "info"}
+            />
+          )}
+          {run.field_conf && (
+            <Stat
+              label="field conf"
+              value={`eng ${fmtNum(run.field_conf.englishness, 2)} · z ${fmtNum(run.field_conf.gap_z, 1)}`}
+              tone={run.field_conf.confident ? "ok" : "ink"}
+            />
+          )}
         </div>
 
         <ActionStrip actions={run.actions} />

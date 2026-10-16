@@ -62,6 +62,26 @@ def test_challenge_answer_and_race(client):
     assert bad.status_code == 400
 
 
+def test_field_race(client):
+    """The v2 field policy runs through the race machinery (FIELD dispatch)."""
+    j = client.post("/api/challenge", json={"tier": 1, "length": 100, "plugs": 8, "seed": 5}).json()
+    r = client.post("/api/race", json={"challenge_id": j["id"], "policies": ["field"], "budget": 300_000})
+    assert r.status_code == 200
+    rid = r.json()["race_id"]
+    s = None
+    for _ in range(240):
+        time.sleep(0.5)
+        s = client.get(f"/api/race/{rid}").json()
+        if s["status"] != "running":
+            break
+    assert s is not None and s["status"] == "done"
+    run = s["runs"]["field"]
+    assert run["status"] in ("solved", "exhausted"), run
+    assert run["field_rounds"] >= 1
+    assert run["actions"]["FIELD"] >= 1
+    assert run["last_action"] in ("FIELD", "RING", "POLISH")
+
+
 def test_results_shape(client):
     j = client.get("/api/results").json()
     assert set(j) == {"experiments", "screening", "scorer", "controller"}

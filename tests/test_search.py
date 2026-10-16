@@ -132,3 +132,55 @@ def test_budgeted_rule_controller_runs():
     # a run may overshoot the budget by at most one final action slice
     assert ws.evals <= 3_000_000 + 100_000 and len(ws.history) >= 10
     assert scales <= {0.5, 1.0, 2.0} and len(scales) >= 2
+
+
+def test_field_policy_solves_tier1():
+    from crypta.search.strategies import FieldPolicy
+
+    inst = make_instance("train", 1, 150, 10, 0)
+    ws = Workspace(inst.problem(), budget=10**7, seed=0, oracle=inst.oracle)
+    ws.params.field_accept_pred = None  # keep the fast suite torch-free
+    run(FieldPolicy(), ws)
+    assert ws.solved, f"accuracy {ws.best_accuracy}"
+    assert ws.field_rounds >= 1
+
+
+def test_field_policy_deterministic():
+    from crypta.search.strategies import FieldPolicy
+
+    inst = make_instance("train", 1, 150, 10, 1)
+    outs = []
+    for _ in range(2):
+        ws = Workspace(inst.problem(), budget=10**7, seed=1, oracle=inst.oracle)
+        ws.params.field_accept_pred = None
+        run(FieldPolicy(), ws)
+        outs.append((int(ws.evals), ws.solved_at, bool(ws.solved), round(ws.best_score, 6)))
+    assert outs[0] == outs[1]
+
+
+def test_field_hunt_kernels_deterministic_and_valid():
+    from crypta.search import deep
+
+    inst = make_instance("train", 2, 60, 6, 3)
+    k = inst.key
+    positions = deep.positions_grid()[:256]  # a mid-grid slice: exercises base offsets
+    runs = []
+    for _ in range(2):
+        fh = deep.FieldHunt(k[:3], k[3:6], 0, inst.ciphertext, positions, seed=11, batch=100)
+        fh.round0(workers=1)
+        fh.kick(workers=1)
+        runs.append(fh)
+    assert runs[0].evals == runs[1].evals
+    assert np.array_equal(runs[0].scores, runs[1].scores)
+    assert np.array_equal(runs[0].plugs, runs[1].plugs)
+    plug = runs[0].plugs[5, 3]
+    assert _is_involution(plug)  # kicks must keep the plugboard a valid involution
+    assert 0 <= runs[0].confidence()["index"] < 256
+
+
+def test_field_available_requires_known_rotors():
+    inst = make_instance("train", 3, 100, 6, 0)
+    ws = Workspace(inst.problem(), budget=10**6, seed=0, oracle=inst.oracle)
+    assert not ws.field_available()
+    with pytest.raises(ValueError):
+        ws.field_step()

@@ -68,7 +68,12 @@ def controller_history() -> list[dict] | None:
 
 def results_summary() -> dict:
     """Everything /api/results and the figure pipeline need."""
-    out = {"experiments": {name: summarize_experiment(name) for name in ("tier1", "tier2", "tier3")}}
+    out = {
+        "experiments": {
+            name: summarize_experiment(name)
+            for name in ("tier1", "tier2", "tier3", "tier1f", "tier2f")
+        }
+    }
     for key, fname in (("screening", "screening.json"), ("scorer", "scorer_eval.json")):
         out[key] = _read_json(RESULTS_DIR / fname)
     out["controller"] = {"history": controller_history()}

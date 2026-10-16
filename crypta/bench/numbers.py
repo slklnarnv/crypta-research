@@ -14,6 +14,12 @@ Definitions that need interpretation are documented inline:
   position before/after PROBE, over ten-plug screening rows.
 * ``\\NLearnedSolTThree``/``\\NBestFixedSolTThree`` — tier-3 success of the
   learned controller and of the structured fixed schedules (generalisation).
+* ``\\NFieldOne*``/``\\NFieldTwo*`` — the v2 whole-field solver (tier 1f/2f).
+  ``SolvedStrict`` counts runs whose solve landed inside the nominal budget;
+  ``SolvedEffective`` also counts runs that self-stopped on the true key but
+  crossed the budget line because a FIELD round (and its acceptance tail)
+  cannot be split. ``Overshoot`` is the difference; ``FalseAccept`` counts
+  accepted winners with accuracy below the 0.9 solve threshold.
 """
 
 from __future__ import annotations
@@ -90,6 +96,20 @@ TEMPLATE = """% ================================================================
 
 % -------------------------------------------------------------- efficiency ---
 \\newcommand{{\\NNumbaSpeedup}}{{{numba_speedup:.0f}}}
+
+% ------------------------------------------------------ v2 field solver -----
+% tier 1f (plugboard only, p=10, budget 400k)
+\\newcommand{{\\NBudgetOneF}}{{{budget_one_f:,}}}
+{field_one}
+% tier 2f (rotors + rings known, budget 1.5e9)
+\\newcommand{{\\NBudgetTwoF}}{{{budget_two_f:,}}}
+{field_two}
+
+% compute-matched tier-1 head-to-head (field vs hc, same 400k budget)
+{field_h2h}
+
+% v1 tier-2 ten-plug contrast (best staged policy, for the v2 section)
+{field_p10}
 """
 
 
@@ -110,6 +130,132 @@ def _aggregate(records: list[dict], names: tuple[str, ...], budget: int) -> tupl
     sol = 100.0 * len(solved) / len(rs) if rs else 0.0
     ev = int(np.median([r["solved_at"] for r in solved])) if solved else budget
     return sol, ev
+
+
+def _field_stats(records: list[dict]) -> dict:
+    """Aggregate one field experiment with the strict/effective split."""
+    rs = [r for r in records if r["policy"] == "field"]
+    strict = [r for r in rs if r["solved"]]
+    # self-stopped on the true key, but the (indivisible) round crossed the budget
+    overshoot = [r for r in rs if not r["solved"] and (r["accuracy"] or 0.0) >= 0.9]
+    accepted = [r for r in rs if r["field_done"]]
+    ok = lambda r: r["solved"] or (r["accuracy"] or 0.0) >= 0.9  # noqa: E731
+    cells = {(r["length"], r["plugs"]) for r in rs}
+    return {
+        "runs": len(rs),
+        "strict": len(strict),
+        "overshoot": len(overshoot),
+        "effective": len(strict) + len(overshoot),
+        "rate_strict": 100.0 * len(strict) / len(rs) if rs else float("nan"),
+        "rate_eff": 100.0 * (len(strict) + len(overshoot)) / len(rs) if rs else float("nan"),
+        "false_accept": sum(1 for r in accepted if (r["accuracy"] or 0.0) < 0.9),
+        "med_evals": int(np.median([r["solved_at"] for r in strict])) if strict else 0,
+        "med_rounds": float(np.median([r["actions"]["FIELD"] for r in accepted])) if accepted else float("nan"),
+        "med_minutes": float(np.median([r["seconds"] for r in strict + overshoot]) / 60.0) if (strict or overshoot) else float("nan"),
+        "accepted": len(accepted),
+        "exact": sum(1 for r in strict + overshoot if (r["accuracy"] or 0.0) >= 0.999),
+        "round_zero": sum(1 for r in accepted if r["actions"]["FIELD"] == 1),
+        "per_len": {
+            n: (100.0 * sum(1 for r in rs if r["length"] == n and ok(r)) /
+                max(sum(1 for r in rs if r["length"] == n), 1))
+            for n in sorted({r["length"] for r in rs})
+        },
+        "per_cell": {
+            (n, p): (100.0 * sum(1 for r in rs if r["length"] == n and r["plugs"] == p and ok(r)) /
+                     max(sum(1 for r in rs if r["length"] == n and r["plugs"] == p), 1))
+            for (n, p) in sorted(cells)
+        },
+    }
+
+
+def _fmt_field(macro: str, s: dict, lengths: tuple[str, ...],
+               cells: tuple[tuple[str, int, int], ...] = ()) -> str:
+    """Macro block for one field experiment; n/a when the experiment is absent.
+
+    ``cells`` names per-(length, plugs) success macros, e.g.
+    ``("OneFiftySix", 150, 6)`` -> ``\\N<macro>OneFiftySix``.
+    """
+    def n(x, fmt="{:.1f}"):
+        return "n/a" if not isinstance(x, float) or np.isnan(x) else fmt.format(x)
+
+    if not s["runs"]:
+        names = ["Runs", "SolvedStrict", "SolvedEffective", "Overshoot", "RateStrict",
+                 "RateEffective", "MedEvals", "MedRounds", "MedMinutes", "Accepted",
+                 "Exact", "RoundZero", "SelfStop", "FalseAccept"] + list(lengths) + [c[0] for c in cells]
+        return "\n".join(f"\\newcommand{{\\N{macro}{nm}}}{{n/a}}" for nm in names)
+    self_stop = 100.0 * (s["strict"] + s["overshoot"]) / s["runs"]
+    lines = [
+        f"\\newcommand{{\\N{macro}Runs}}{{{s['runs']}}}",
+        f"\\newcommand{{\\N{macro}SolvedStrict}}{{{s['strict']}}}",
+        f"\\newcommand{{\\N{macro}SolvedEffective}}{{{s['effective']}}}",
+        f"\\newcommand{{\\N{macro}Overshoot}}{{{s['overshoot']}}}",
+        f"\\newcommand{{\\N{macro}RateStrict}}{{{s['rate_strict']:.1f}}}",
+        f"\\newcommand{{\\N{macro}RateEffective}}{{{s['rate_eff']:.1f}}}",
+        f"\\newcommand{{\\N{macro}MedEvals}}{{{s['med_evals']:,}}}",
+        f"\\newcommand{{\\N{macro}MedRounds}}{{{n(s['med_rounds'])}}}",
+        f"\\newcommand{{\\N{macro}MedMinutes}}{{{n(s['med_minutes'])}}}",
+        f"\\newcommand{{\\N{macro}Accepted}}{{{s['accepted']}}}",
+        f"\\newcommand{{\\N{macro}Exact}}{{{s['exact']}}}",
+        f"\\newcommand{{\\N{macro}RoundZero}}{{{s['round_zero']}}}",
+        f"\\newcommand{{\\N{macro}SelfStop}}{{{self_stop:.1f}}}",
+        f"\\newcommand{{\\N{macro}FalseAccept}}{{{s['false_accept']}}}",
+    ]
+    for nm, val in zip(lengths, s["per_len"].values()):
+        lines.append(f"\\newcommand{{\\N{macro}{nm}}}{{{val:.1f}}}")
+    for nm, ln, pl in cells:
+        val = s["per_cell"].get((ln, pl))
+        lines.append(f"\\newcommand{{\\N{macro}{nm}}}{{{n(val)}}}")
+    return "\n".join(lines)
+
+
+def _fmt_p10(records: list[dict]) -> str:
+    """Best staged-policy success on tier-2 ten-plug cells (the v2 contrast).
+
+    ``NBestPTenSol`` pools every structured policy's ten-plug cells at the
+    tier-2 budget; ``NBestPTenHard`` is the best single policy on the hardest
+    cell (150 letters, ten plugs).
+    """
+    from .runner import load_results
+
+    r2 = records or load_results("tier2")
+    pols = ("hc", "sa", "ga", "hybrid", "rules", "learned")
+    best_pool = 0.0
+    for p in pols:
+        rs = [r for r in r2 if r["policy"] == p and r["plugs"] == 10]
+        if rs:
+            best_pool = max(best_pool, 100.0 * sum(1 for r in rs if r["solved"]) / len(rs))
+    hard = [r for r in r2 if r["plugs"] == 10 and r["length"] == 150]
+    best_hard = 0.0
+    for p in pols:
+        rs = [r for r in hard if r["policy"] == p]
+        if rs:
+            best_hard = max(best_hard, 100.0 * sum(1 for r in rs if r["solved"]) / len(rs))
+    return (f"\\newcommand{{\\NBestPTenSol}}{{{best_pool:.1f}}}\n"
+            f"\\newcommand{{\\NBestPTenHard}}{{{best_hard:.1f}}}")
+
+
+def _fmt_tier1_h2h(t1: list[dict], t1f: list[dict]) -> str:
+    """Compute-matched tier-1 comparison: field (effective) vs HC under 400k."""
+    hc = [r for r in t1 if r["policy"] == "hc"]
+    fld = [r for r in t1f if r["policy"] == "field"]
+    if not hc or not fld:
+        names = ["HcTOneSolved", "HcTOneRate", "HcTOneMedEvals", "UnionBoth",
+                 "UnionFieldOnly", "UnionHcOnly", "UnionRate"]
+        return "\n".join(f"\\newcommand{{\\N{nm}}}{{n/a}}" for nm in names)
+    fk = {(r["length"], r["seed"]) for r in fld
+          if r["solved"] or (r["accuracy"] or 0.0) >= 0.9}
+    hk = {(r["length"], r["seed"]) for r in hc if r["solved"]}
+    hc_med = int(np.median([r["solved_at"] for r in hc if r["solved"]])) if hk else 0
+    lines = [
+        f"\\newcommand{{\\NHcTOneSolved}}{{{len(hk)}}}",
+        f"\\newcommand{{\\NHcTOneRate}}{{{100.0 * len(hk) / len(hc):.1f}}}",
+        f"\\newcommand{{\\NHcTOneMedEvals}}{{{hc_med:,}}}",
+        f"\\newcommand{{\\NUnionBoth}}{{{len(fk & hk)}}}",
+        f"\\newcommand{{\\NUnionFieldOnly}}{{{len(fk - hk)}}}",
+        f"\\newcommand{{\\NUnionHcOnly}}{{{len(hk - fk)}}}",
+        f"\\newcommand{{\\NUnionRate}}{{{100.0 * len(fk | hk) / len(hc):.1f}}}",
+    ]
+    return "\n".join(lines)
 
 
 def _numba_speedup(n: int = 300, length: int = 300) -> float:
@@ -193,6 +339,17 @@ def make_numbers() -> str:
         probe_rank_ten=int(np.median([r["probe_rank"] for r in ten_plug])) if ten_plug else 0,
         learned_sol_t3=learned_sol_t3,
         best_fixed_sol_t3=best_fixed_sol_t3,
+        budget_one_f=EXPERIMENTS["tier1f"].budget,
+        budget_two_f=EXPERIMENTS["tier2f"].budget,
+        field_one=_fmt_field("FieldOne", _field_stats(load_results("tier1f")),
+                             ("Thirty", "FortyFive", "Sixty", "Ninety")),
+        field_two=_fmt_field("FieldTwo", _field_stats(load_results("tier2f")),
+                             ("OneFifty", "TwoFifty", "FourHundred"),
+                             cells=(("OneFiftySix", 150, 6), ("OneFiftyTen", 150, 10),
+                                    ("TwoFiftySix", 250, 6), ("TwoFiftyTen", 250, 10),
+                                    ("FourHundredSix", 400, 6), ("FourHundredTen", 400, 10))),
+        field_h2h=_fmt_tier1_h2h(load_results("tier1"), load_results("tier1f")),
+        field_p10=_fmt_p10(tier2),
     )
     text = TEMPLATE.format(**ctx)
     PAPER_DIR.mkdir(exist_ok=True)

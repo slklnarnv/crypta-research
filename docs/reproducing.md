@@ -67,24 +67,34 @@ crypta bench tier2        # 720 runs, ~50 min on 16 cores
 crypta bench tier3        # 16 runs, ~11 min
 crypta bench rulesb       # rules vs rules-b (budget allocation), tier-2 grid
 crypta bench screening    # 72-instance rank study -> results/screening.json
+crypta bench tier1f       # v2 field solver, plugboard-only grid (24 seeds)
+crypta bench tier2f       # v2 field solver, 1.5e9 evals/run (compute-intensive)
 ```
 
 - Experiments and their grids are defined in `bench/runner.py: EXPERIMENTS`;
   policies per experiment: tier1/tier2 use all ten (`random`, `brute`,
   `sa_full`, `ga_full`, `hc`, `sa`, `ga`, `hybrid`, `rules`, `learned`),
-  tier3 only (`hc`, `hybrid`, `rules`, `learned`).
+  tier3 only (`hc`, `hybrid`, `rules`, `learned`), tier1f/tier2f the single
+  v2 `field` policy.
+- tier2f is the compute-intensive experiment: one FIELD round is a whole
+  26^3-position sweep (~169M evals) that cannot be cut in half, so runs
+  overshoot the 1.5e9 budget by at most one round and the whole grid needs
+  hours on 16 cores. Tier1f is cheap (10^4-10^5 evals per run).
 - Instances are a pure function of (split, tier, length, plugs, seed): a
   sha256-derived generator seeds the key, and the plaintext is a window of
   the `test` split. The exact benchmark set regenerates identically
   anywhere — no data files are needed beyond step 1.
 - Results append to `results/tier1.jsonl`, `results/tier2.jsonl`,
-  `results/tier3.jsonl` (one JSON record per run). Re-launching skips job ids
-  already present, so long runs can be interrupted and resumed. `--seeds N`
-  overrides the per-cell seed count (a smaller pilot is a good idea).
+  `results/tier3.jsonl` (and `tier1f`/`tier2f`), one JSON record per run.
+  Re-launching skips job ids already present, so long runs can be interrupted
+  and resumed. `--seeds N` overrides the per-cell seed count (a smaller pilot
+  is a good idea).
 - `screening` writes `results/screening.json` instead (single-process; the
   reranking of the top 3,000 candidates dominates).
 - Requires steps 1-3 (the `rules`/`learned` policies load
-  `models/controller.pt`; baselines and fixed schedules do not).
+  `models/controller.pt`; baselines, fixed schedules and `field` do not).
+  The optional `field_accept_pred` neural gate is off by default, so `field`
+  runs need no scorer model either.
 
 ## 5. Figures and tables
 
@@ -94,10 +104,11 @@ crypta figures
 
 Reads `results/*.jsonl`, `results/screening.json`, `results/scorer_eval.json`
 and the controller history, and writes `results/figures/`: success-by-length
-and ECDF plots for tier1/tier2, evaluation-count box plot, anytime curves,
-action-mix plot, the screening comparison, scorer calibration, controller
-training curves, plus `tables.tex` and `summary.json`. Figures whose input is
-missing are skipped with a printed note.
+and ECDF plots for tier1/tier2/tier1f/tier2f, evaluation-count box plots,
+anytime curves, action-mix plots, the field-rounds histogram, the screening
+comparison, scorer calibration, controller training curves, plus `tables.tex`
+and `summary.json`. Figures whose input is missing are skipped with a printed
+note.
 
 ## 6. API and dashboard
 
@@ -145,8 +156,9 @@ cd paper && ..\tools\tectonic.exe main.tex     # writes main.pdf
 | Controller training curves (loss/solved per iteration) | `crypta train-controller` (history in `models/controller.pt`; plot in `results/figures/`) |
 | Screening failure mode and PROBE rerank effect (`results/screening.json`) | `crypta bench screening` |
 | Tier-1/2/3 success rates, Wilson CIs, median evals (`results/*.jsonl`) | `crypta bench tier1` / `tier2` / `tier3` |
+| v2 field-solver success, rounds, false accepts (`results/tier1f.jsonl`, `results/tier2f.jsonl`) | `crypta bench tier1f` / `tier2f` |
 | ECDF / success-by-length / action-mix figures, LaTeX tables | `crypta figures` |
 | Key notation and race payload for the dashboard | `crypta serve` + `docs/api.md` |
 
-No benchmark numbers are committed to the repository; generate them with the
-commands above and compare against `results/`.
+Every number is regenerable with the commands above; `results/` is committed
+as the recorded evidence to compare against (read it, don't hand-edit it).

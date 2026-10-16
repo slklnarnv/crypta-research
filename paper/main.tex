@@ -84,6 +84,20 @@ remaining gap is dominated by search, not scoring. The transfer gap to
 tier 3 persists even when tier-3 episodes enter the training
 distribution: the learned policy still solves \NLearnedSolTThree\% of
 tier-3 instances against \NBestFixedSolTThree\% for the fixed schedules.
+Finally, a diagnosed failure mode of the staged pipeline---at hard
+signal-to-noise ratios the true start position can carry no usable signal, so
+any pruning stage deletes it before refinement---motivates a rebuilt solver
+that replaces screening with \emph{whole-field progressive rounds}: every
+round embeds plugboard climbs at all $26^3$ start positions, and a calibrated
+rule (length-dependent englishness threshold plus a plateau-gap statistic)
+stops the hunt and refines the winner. Under the identical tier-1 lattice and
+budget this solver matches the strongest fixed schedule in solved rate
+(\NFieldOneSolvedEffective/\NFieldOneRuns\ effective solves versus
+\NHcTOneSolved/\NFieldOneRuns\ for hill climbing, with largely complementary
+instance coverage) while accepting zero false winners; at a compute-intensive
+budget of $\NBudgetTwoF$ evaluations it recovers every one of the
+\NFieldTwoRuns\ tier-2f instances exactly---\NFieldTwoRoundZero\ of them
+within a single whole-field round---at zero false accepts.
 \end{abstract}
 
 \section{Introduction}
@@ -142,6 +156,13 @@ This paper makes the following contributions:
         remaining error into search versus scoring; a CharCNN quality
         estimator is evaluated against the trigram englishness baseline and
         used post-hoc only.
+  \item \textbf{A diagnostic-driven v2 solver.} A root-cause analysis of the
+        staged pipeline at low signal-to-noise---where the true start
+        position carries no usable signal and screening deletes it---is
+        answered by a whole-field solver of progressive rounds over all
+        $26^3$ positions: compute-matched parity with the strongest v1
+        schedule on the tier-1 lattice, zero false accepts, and reliable
+        recovery of the hard tier-2 cells at compute-intensive budgets.
 \end{itemize}
 
 \section{Related Work}
@@ -283,6 +304,37 @@ the true position for \NScreenRecall\% of instances; on the hardest cells
 (ten plugs, 250--400 letters) the median raw rank of \NRawRankTen\ drops to
 \NProbeRankTen\ after the probe climb (Fig.~\ref{fig:screening}).
 
+\subsection{Whole-Field Progressive Rounds (v2 Solver)}
+The staged pipeline assumes the true start position survives screening long
+enough to be probed. Length-stratified diagnostics on the benchmark grid show
+this assumption fails at low signal-to-noise: with ten plugs the raw IoC of
+the true position among $26^3$ is statistically indistinguishable from the
+non-true pool at 150--250 letters, so \emph{any} aggressive pruning of the
+position field deletes the truth, and no downstream refinement can recover
+what the screen discarded. The v2 solver therefore deletes the screen.
+\textbf{FIELD} treats the position lattice itself as the search state.
+Round~0 embeds a pool of eight fresh staged plugboard climbs (IoC, bigram,
+trigram; $400$ evaluations per stage) at every position---$17{,}576\times8$
+climbs, roughly $1.7\times10^{8}$ message trials at 250 letters, a few
+minutes of single-core CPU. Each later round keeps the four best pool members
+per position and spawns two mutated children from each, so
+position-level mass is never deleted, only reallocated: a position whose
+climbs initially stall below the true candidate's band can still receive
+descendants every round. The winner is read out by a calibrated stop rule:
+its englishness must exceed a length-dependent threshold $\theta(n)$
+($0.55/0.65/0.78/0.85/0.92$ for $n\ge200/120/75/50/40$, calibrated between
+the wrong-position ceiling and the solved-position floor in
+length-stratified diagnostics; below $40$ letters the two bands overlap and
+the rule never fires) and its score must sit at least $3$ standard
+deviations above the top-$64$ plateau of candidate scores. When the rule
+fires, a bounded refine runs at the winner (local kick rounds interleaved
+with fresh restarts), the rule is re-checked, and the winner is accepted;
+an optional neural gate on predicted accuracy (disabled in all reported
+runs) can veto acceptance. After acceptance the standard RING/POLISH tail
+runs at $32\times$ scale to convert a near-threshold winner into an exact
+recovery. A FIELD step is one whole round and cannot be split, so budgets
+must be round-sized (Section~\ref{sec:results} counts solves accordingly).
+
 \subsection{Operators}
 All refinement operators mutate a candidate through the four-move plugboard
 neighbourhood of Ostwald and Weierud \cite{ostwald2017modern}: connect two
@@ -413,6 +465,19 @@ learned). All policies on a given instance share the workspace seed
 solved rates with Wilson 95\% intervals, median solved-at evaluations, and
 mean wall-clock seconds.
 
+\textbf{Compute-intensive solver grid.} The v2 field solver is benchmarked on
+the tier-1 and tier-2 instance lattices with round-sized budgets: tier~1f
+keeps the tier-1 budget $B_{1f}=\NBudgetOneF$ on the identical instances, so
+the comparison against the v1 schedules there is compute-matched
+(Section~\ref{sec:results}); tier~2f is a compute-intensive regime with
+$B_{2f}=\NBudgetTwoF$, roughly $190\times$ the tier-2 budget, sized so that a
+round-0 sweep plus several kick rounds fit without splitting a round. Because
+a FIELD step is indivisible, a run may overshoot the nominal budget by up to
+one round plus the acceptance tail; we report both \emph{strict} solves
+(inside budget, the metric shared with all other tiers) and
+\emph{effective} solves, which additionally count self-stopped runs whose
+true-key recovery crossed the line.
+
 \textbf{Hardware.} All runs execute on a 16-core consumer CPU with
 single-threaded workers (each BLAS/OpenMP thread count pinned to 1 inside a
 process pool), so every policy's budget is spent sequentially and
@@ -511,6 +576,72 @@ learned    & \NLearnedSol & \NLearnedEvals\\
 \end{tabular}
 \end{table}
 
+\textbf{The v2 field solver.} Two experiments characterise the whole-field
+solver; both reuse the instances, seeds and paired evaluation accounting of
+the corresponding v1 tiers. On the \emph{tier-1f} lattice---identical
+instances and the identical $B_1=\NBudgetOneF$ budget as tier~1---the solver
+produces \NFieldOneSolvedEffective\ effective solves of \NFieldOneRuns\
+(\NFieldOneRateEffective\%, versus \NFieldOneSolvedStrict\ strict), which is
+statistically indistinguishable from the strongest v1 schedule
+(HC: \NHcTOneSolved/\NFieldOneRuns\ $=\NHcTOneRate$\%): a single uniform
+mechanism with no screen, no probe and no decision ladder matches the tuned
+pipeline on its home turf, at comparable cost
+(\NFieldOneMedEvals\ versus \NHcTOneMedEvals\ median evaluations among
+solves). The two solvers are complementary rather than redundant:
+\NUnionBoth\ instances are solved by both, \NUnionFieldOnly\ only by the
+field solver and \NUnionHcOnly\ only by HC, for a union of \NUnionRate\%.
+The acceptance rule was conservative---of \NFieldOneAccepted\ accepted
+winners, \NFieldOneFalseAccept\ fell below the $0.90$ solve threshold---and
+success rises monotonically with length: \NFieldOneThirty\% at 30 letters,
+\NFieldOneFortyFive\% at 45, \NFieldOneSixty\% at 60, \NFieldOneNinety\% at
+90. The 30-letter cell is a measured signal floor on this lattice (the
+acceptance bands overlap; the best v1 policies solve a single instance in
+24), and the solver's answer there is to keep searching rather than accept
+noise.
+
+On the \emph{tier-2f} grid---the tier-2 lattice under the compute-intensive
+budget $B_{2f}=\NBudgetTwoF$ (Table~\ref{tab:field2f})---the solver recovers
+\NFieldTwoSolvedEffective\ of \NFieldTwoRuns\ instances
+(\NFieldTwoRateEffective\%) at a median of \NFieldTwoMedEvals\ evaluations,
+\NFieldTwoMedRounds\ field round, and \NFieldTwoMedMinutes\ minutes of
+single-core CPU per solve; \NFieldTwoRoundZero\ of the \NFieldTwoRuns\ are
+recovered by the round-0 pool alone (Fig.~\ref{fig:fieldrounds}) and
+\NFieldTwoExact\ keys are exact (accuracy $1.0$). For contrast, on the
+ten-plug cells at the tier-2 budget the best staged policy pools
+\NBestPTenSol\%, and at the hardest 150-letter cell it manages
+\NBestPTenHard\%; the field solver recovers all thirty-six exactly---the
+cells where the staged pool loses the true position are handled by never
+pruning it: all $17{,}576$ positions stay alive every round and the
+plugboard climbs decide where mass accumulates. Of \NFieldTwoAccepted\
+accepted winners, \NFieldTwoFalseAccept\ fell below the solve threshold;
+\NFieldTwoOvershoot\ runs self-stopped on the true key just outside the
+budget line (round-indivisibility, see the setup), and \NFieldTwoSelfStop\%
+of runs terminated by the solver's own stop rule rather than by budget
+exhaustion.
+
+\begin{table}[t]
+\centering\small
+\caption{v2 field solver on the tier-2f grid: effective solved rate (\%) per
+cell, 12 seeds per cell, budget $\NBudgetTwoF$ evaluations. Cells equal the
+``Eff.'' column of the tier-2f table in
+\texttt{results/figures/tables.tex}.}
+\label{tab:field2f}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Length & 6 plugs & 10 plugs\\
+\midrule
+150 & \NFieldTwoOneFiftySix & \NFieldTwoOneFiftyTen\\
+250 & \NFieldTwoTwoFiftySix & \NFieldTwoTwoFiftyTen\\
+400 & \NFieldTwoFourHundredSix & \NFieldTwoFourHundredTen\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paperfig{../results/figures/field_rounds.png}{0.9}{v2 field solver: number of
+whole-field rounds spent by solved runs; most recoveries need only a handful
+of rounds, and the round-0 pool alone finds a share of them.}
+{fig:fieldrounds}
+
 \textbf{Quality estimator.} Table~\ref{tab:estimator} compares the CharCNN
 against affine-calibrated trigram englishness on the held-out validation
 pairs. On current data the statistical baseline remains competitive
@@ -552,6 +683,20 @@ itself over a reward-style return because it prices the \emph{remaining}
 evaluations of failed episodes, teaching the policy to abandon hopeless
 runs early rather than merely to prefer solvable ones.
 
+Finally, the v2 rebuild is itself a methodological result: the staged
+pipeline's failure on hard cells was architectural, not statistical. The
+scorer was not the bottleneck---the search routed all of its signal through a
+pruning stage whose premise (the true position is locally distinguishable
+before the plugboard is known) is false at low signal-to-noise. Removing the
+prune and letting whole-field rounds reallocate mass recovered the hard cells
+with one uniform mechanism, a stop rule that accepted zero wrong winners, and
+no controller at all. The natural next step---promoting FIELD into the
+controllers' action space and retraining the policy with it---is
+deliberately future work, as are compute-matched extension runs of the v1
+policies at $B_{2f}$ and a phase-aware field extension to unknown rings
+(tier~3), where the naive whole-field sweep is not yet competitive with
+staged attack variants.
+
 \section{Threats to Validity}
 \textbf{Construct.} The $0.90$ character-accuracy solved threshold treats
 a decryption with scattered errors as solved; historical standards would
@@ -578,11 +723,14 @@ question is separable from the operator question: with scoring held fixed
 and the oracle decomposing the residual, the remaining headroom is
 search-side, and both a hand-written rule ladder and a fitted
 Monte-Carlo policy capture a measurable share of it, the learned policy
-dominating in the mid-budget regime where fixed schedules diverge. The
-benchmark, operators and controllers are released as a reproducible,
-seeded testbed; future work targets genuine-corpus validation, plugboard
-count uncertainty, and controllers that treat screening depth itself as an
-action.
+dominating in the mid-budget regime where fixed schedules diverge. A
+diagnostic detour through the failure modes of screening produced a second
+solver---whole-field progressive rounds without pruning---which matches the
+tuned pipeline under compute-matched conditions on the tier-1 lattice and
+recovers all thirty-six ten-plug tier-2f instances exactly, at budget
+$B_{2f}$; both solvers ship in the same reproducible, seeded testbed. Future work targets
+genuine-corpus validation, plugboard count uncertainty, and controllers that
+treat screening depth itself as an action.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}

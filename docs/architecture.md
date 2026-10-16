@@ -15,19 +15,23 @@ crypta/
              ngram.py     NgramModel (uni/bi/tri/quad), score_ints, englishness
              neural.py    CharCNN accuracy estimator: train, load, predict_accuracy, evaluate
   search/    ops.py       compiled operators: plugboard HC/SA/GA, screening, ring search, baselines
-             workspace.py Problem, Params, Candidate, Workspace (the seven actions)
-             strategies.py fixed schedules (hc/sa/ga/hybrid) and unstructured baselines, run()
+             deep.py      v2 field hunt: FieldHunt, staged climbs, round0/kick kernels
+             workspace.py Problem, Params, Candidate, Workspace (the seven actions + FIELD)
+             strategies.py fixed schedules (hc/sa/ga/hybrid), FieldPolicy, baselines, run()
              solve.py     high-level entry point for CLI + API
   agent/     features.py  14 + 7 search-state features
              rules.py     RuleController (hand-written policy)
              learned.py   QNet, fitted MC policy iteration, rollout workers
   bench/     instances.py seeded Instance (pure function of split/tier/length/plugs/seed)
-             runner.py    EXPERIMENTS, run_experiment (resumable jsonl), screening_study
+             runner.py    EXPERIMENTS (incl. tier1f/tier2f), run_experiment (resumable jsonl), screening_study
              summary.py   Wilson intervals, ECDFs, results_summary for API + figures
+             figures.py   publication figures + tables.tex + summary.json from results/
+             numbers.py   paper/numbers.tex macros, generated from results/
+             diagnose.py  phase/screening diagnostic studies (results/phase_study.json)
   parallel.py             single-threaded process pools, auto worker sizing
   cli.py                  `crypta <command>` argparse entry point
-  api/                    FastAPI app launched by `crypta serve`; contract frozen
-                          in docs/api.md (module pending — not yet in the tree)
+  api/       main.py      FastAPI app launched by `crypta serve`; contract frozen
+                          in docs/api.md
 ```
 
 Generated trees (not in git, built by the pipeline): `data/` (corpus + split
@@ -64,6 +68,15 @@ Actions (each advances the search, costs evaluations, updates the incumbent):
 | GA     | plugboard genetic algorithm (trigram) on that candidate |
 | RING   | right/middle ring+position co-shift search on the incumbent, then plugboard re-polish |
 | POLISH | low-temperature annealing + hill climbing continuing from the incumbent's plugboard |
+| FIELD  | one whole-field progressive round (v2); extension action, not in the controller action space |
+
+`FIELD = 7` sits *outside* the seven-entry `ACTIONS` tuple: it is dispatched by
+`strategies.run()` / the API race loop to `Workspace.field_step()` instead of
+`Workspace.step()`, so v1 controllers, the 21-feature vector and
+`controller.pt` stay valid while the field hunt shares the workspace plumbing
+(history, incumbent, budgets). A FIELD step may overshoot the nominal budget by
+up to one round (~169M trials round 0, ~127M per kick at n = 250);
+`tests/test_search.py` pins the round semantics.
 
 `valid_actions()` masks what is possible (screening orders left, unprobed
 candidates present, pool non-empty, incumbent exists for RING/POLISH). An
@@ -119,7 +132,8 @@ crypta bench tier2
                     Workspace(problem, budget, seed, oracle)
                     strategies.run(make_policy(name))   # rules/learned load models once per process
                     -> record: solved, solved_at, evals, seconds, accuracy,
-                       englishness, action counts, trajectory (<=160 points)
+                       englishness, action counts, trajectory (<=160 points),
+                       field_done/field_conf for field runs
   -> append json lines to results/tier2.jsonl (flushed per run)
   -> summary.summarize_experiment: per (policy, length, plugs) success +
      Wilson 95% CI, median evals over solved runs, mean seconds; ECDF per policy
@@ -136,6 +150,6 @@ crypta bench tier2
 `crypta serve` runs uvicorn on `crypta.api.main:app` (default
 `127.0.0.1:8000`). Endpoint shapes, the Key notation, the race model
 (policies: `random`, `brute`, `sa_full`, `ga_full`, `hc`, `sa`, `ga`,
-`hybrid`, `rules`, `learned`) and the results payload are frozen in
-[api.md](api.md). The dashboard is served from `frontend/dist` when built;
-its only backend contract is that document.
+`hybrid`, `rules`, `rules-b`, `learned`, `field`) and the results payload are
+frozen in [api.md](api.md). The dashboard is served from `frontend/dist` when
+built; its only backend contract is that document.

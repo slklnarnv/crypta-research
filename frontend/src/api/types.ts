@@ -83,6 +83,8 @@ export const POLICIES = [
   // adaptive controllers
   "rules",
   "learned",
+  // v2 whole-field solver
+  "field",
 ] as const;
 
 export type Policy = (typeof POLICIES)[number];
@@ -107,7 +109,7 @@ export interface RaceRun {
   status: RunStatus;
   evals: number;
   seconds: number;
-  /** SCREEN PROBE HC SA GA RING POLISH, or baseline name */
+  /** SCREEN PROBE HC SA GA RING POLISH FIELD, or baseline name */
   last_action: string | null;
   actions: Record<string, number> | null;
   /** trigram score normalised: ~0 random text, ~1 English */
@@ -123,6 +125,12 @@ export interface RaceRun {
   /** per-letter correctness vs truth, null without answer */
   correct: string | null;
   trajectory: TrajectoryPoint[];
+  /** FIELD rounds completed (v2 field solver only) */
+  field_rounds?: number;
+  /** true once the field confidence rule accepted the winner */
+  field_done?: boolean;
+  /** last field confidence readout (field solver only) */
+  field_conf?: { englishness: number; gap_z: number; confident: boolean } | null;
 }
 
 export interface RaceState {

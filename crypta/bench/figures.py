@@ -48,8 +48,9 @@ POLICY_COLORS = {
     "hybrid": "#D55E00",
     "rules": "#F0E442",
     "learned": "#000000",
+    "field": "#4B0082",  # v2 whole-field solver
 }
-ACTION_ORDER = ["SCREEN", "PROBE", "HC", "SA", "GA", "RING", "POLISH"]
+ACTION_ORDER = ["SCREEN", "PROBE", "HC", "SA", "GA", "RING", "POLISH", "FIELD"]
 
 
 def _apply_style() -> None:
@@ -335,6 +336,38 @@ def actions_mix(report, tier="tier2"):
     _save(report, fig, name)
 
 
+def field_rounds(report, tiers=("tier2f", "tier1f")):
+    """FIELD rounds completed before each effective solve stopped (histogram)."""
+    name = "field_rounds.png"
+    panels = []
+    for tier in tiers:
+        rs = [r for r in runner.load_results(tier)
+              if r.get("solved") or (r.get("accuracy") or 0.0) >= 0.9]
+        if rs:
+            panels.append((tier, rs))
+    if not panels:
+        return report.skip(name, "no solved field runs")
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.4 * len(panels), 2.8),
+                             squeeze=False)
+    for ax, (tier, rs) in zip(axes[0], panels):
+        rounds = [int(r.get("actions", {}).get("FIELD", 0)) for r in rs]
+        maxr = max(rounds)
+        counts = [rounds.count(i) for i in range(1, maxr + 1)]
+        ax.bar(range(1, maxr + 1), counts, color=POLICY_COLORS["field"],
+               alpha=0.9, width=0.72, edgecolor="white", linewidth=0.4)
+        if maxr <= 20:
+            for i, c in enumerate(counts, 1):
+                if c:
+                    ax.text(i, c, str(c), ha="center", va="bottom", fontsize=7,
+                            color="0.25")
+        step = 1 if maxr <= 12 else (2 if maxr <= 24 else 5)
+        ax.set_title(f"{tier} (solved runs)")
+        ax.set_xlabel("FIELD rounds completed at stop")
+        ax.set_xticks(range(1, maxr + 1, step))
+    axes[0, 0].set_ylabel("runs")
+    _save(report, fig, name)
+
+
 def screening(report):
     """Raw IoC rank vs PROBE-reranked rank, log-log with y = x reference."""
     name = "screening.png"
@@ -538,13 +571,53 @@ def _scorer_table(d):
     return "\n".join(lines)
 
 
+def _field_table(records, caption):
+    r"""Booktabs table: per-grid-cell field-solver outcome.
+
+    ``Strict`` counts solves inside the nominal budget; ``Eff.`` additionally
+    counts self-stopped runs that recovered the true key in an indivisible
+    round crossing the budget line (accuracy $\ge 0.9$).
+    """
+    if not records:
+        return None
+    combos = sorted({(r["length"], r["plugs"]) for r in records})
+    lines = [
+        f"% {caption}",
+        "\\begin{tabular}{rrrrrrrr}", "\\toprule",
+        "Length & Plugs & Runs & Strict & Eff.\\ & Success (95\\% CI) & "
+        "Med.\\ evals & Med.\\ FIELD rounds \\\\", "\\midrule",
+    ]
+    n_rows = 0
+    for length, plugs in combos:
+        rs = [r for r in records if (r["length"], r["plugs"]) == (length, plugs)]
+        ok = [r for r in rs if r.get("solved") and r.get("solved_at") is not None]
+        eff = [r for r in rs if r.get("solved") or (r.get("accuracy") or 0.0) >= 0.9]
+        lo, hi = _wilson(len(ok), len(rs))
+        med = int(np.median([r["solved_at"] for r in ok])) if ok else None
+        med_s = f"{med:,}" if med is not None else "--"
+        rnd = [int(r.get("actions", {}).get("FIELD", 0)) for r in eff]
+        rnd_s = f"{int(np.median(rnd))}" if rnd else "--"
+        lines.append(
+            f"{length} & {plugs} & {len(rs)} & {len(ok)} & {len(eff)} & "
+            f"{len(ok) / len(rs):.2f} [{lo:.2f}, {hi:.2f}] & {med_s} & {rnd_s} \\\\")
+        n_rows += 1
+    if not n_rows:
+        return None
+    lines += ["\\bottomrule", "\\end{tabular}", ""]
+    return "\n".join(lines)
+
+
 def tables(report):
-    """tables.tex: tier2 policy table, screening medians, scorer comparison."""
+    """tables.tex: tier2 policy table, field-solver tables, screening, scorer."""
     name = "tables.tex"
     blocks = [
         _tier2_table(runner.load_results("tier2")),
         _screening_table(_read_json(Path(RESULTS_DIR) / "screening.json")),
         _scorer_table(_read_json(Path(RESULTS_DIR) / "scorer_eval.json")),
+        _field_table(runner.load_results("tier2f"),
+                     "(d) tier2f: v2 field solver, rotors + rings known"),
+        _field_table(runner.load_results("tier1f"),
+                     "(e) tier1f: v2 field solver, plugboard only (p=10)"),
     ]
     body = "\n".join(b for b in blocks if b)
     if not body.strip():
@@ -566,12 +639,16 @@ def make_all(results_dir=None):
         if plt is None:  # pragma: no cover
             print("[figures] matplotlib unavailable: skipping all figures")
         else:
-            for tier in ("tier1", "tier2"):
+            for tier in ("tier1", "tier2", "tier1f", "tier2f"):
                 success_by_length(report, tier)
                 ecdf(report, tier)
             evals_box(report)
+            evals_box(report, tier="tier2f")
             anytime(report)
+            anytime(report, tier="tier2f", length=250)
             actions_mix(report)
+            actions_mix(report, tier="tier2f")
+            field_rounds(report)
             screening(report)
             scorer_calibration(report)
             controller_training(report)
